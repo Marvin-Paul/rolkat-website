@@ -45,9 +45,9 @@
     "loansCard": "/assets/images/service-loans.jpeg",
     "propertyManagementCard": "/assets/images/service-property-management.jpeg",
     "realEstateCard": "/assets/images/service-real-estate.jpeg",
-    "heroSlide1": "/assets/images/homepage-slide-1.jpg",
-    "heroSlide2": "/assets/images/homepage-slide-2.jpg",
-    "heroSlide3": "/assets/images/homepage-slide-3.jpg",
+    "heroSlide1": "/assets/images/homepage-slide-1-web.jpg",
+    "heroSlide2": "/assets/images/homepage-slide-2-web.jpg",
+    "heroSlide3": "/assets/images/homepage-slide-3-web.jpg",
     "aboutSplitPanel": "",
     "ctaBanner": ""
   },
@@ -248,18 +248,21 @@
     {
       "id": "team-6",
       "rank": 6,
-      "name": "Bukenya Ibra",
+      "name": "Ssempala Musa",
       "image": "/assets/images/bukenya-ibra.jpg",
-      "role": "Boda Boda Manager",
+      "role": "Recovery  Manager",
       "level": "Manager",
       "reportsTo": "team-2",
-      "bio": ""
+      "bio": "",
+      "pdf": "",
+      "pdfUrl": ""
     },
     {
       "id": "team-7",
       "rank": 7,
-      "name": "Ssempala Musa",
-      "role": "Recovery Manager",
+      "name": "Bukenya Ibra",
+      "image": "/assets/images/bukenya-ibra-profile.jpg",
+      "role": "Boda Boda Manager",
       "level": "Manager",
       "reportsTo": "team-2",
       "bio": ""
@@ -286,12 +289,14 @@
     {
       "id": "team-10",
       "rank": 10,
-      "name": "Nakyanja Immaculate",
+      "name": "Nakyanja Immy",
       "image": "/assets/images/nakyanja-immaculate.jpg",
       "role": "Administrator",
       "level": "Administration",
       "reportsTo": "team-5",
-      "bio": ""
+      "bio": "",
+      "pdf": "",
+      "pdfUrl": ""
     },
     {
       "id": "team-11",
@@ -307,6 +312,7 @@
       "id": "team-12",
       "rank": 12,
       "name": "Nagujja Madrine",
+      "image": "/assets/images/nagujja-madrine.jpg",
       "role": "Administrator",
       "level": "Administration",
       "reportsTo": "team-5",

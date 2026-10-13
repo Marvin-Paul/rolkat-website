@@ -18,7 +18,7 @@ const destinations = {
   home: "/",
 };
 
-function renderPage(template, pathname) {
+function renderPage(template, pathname, images = {}) {
   const page = pages[pathname];
   const sections = new Map();
   // The shared preview template has top-level, non-nested sections.
@@ -46,6 +46,15 @@ function renderPage(template, pathname) {
     return page ? `href="/#${id}"` : link;
   });
   if (page) html = html.replace(/<article class="service-card">[\s\S]*?<\/article>/g, "");
+  if (!page) {
+    const escapeAttribute = (value) => String(value).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    html = html.replace(/(id="hero-slide-(\d)"[^>]*><img\b[^>]*src=")([^"]+)(")/g, (match, prefix, index, source, suffix) => {
+      const configured = images[`heroSlide${Number(index) + 1}`];
+      return prefix + (configured ? escapeAttribute(configured) : source) + suffix;
+    });
+    const firstImage = html.match(/id="hero-slide-0"[^>]*><img\b[^>]*src="([^"]+)"/);
+    if (firstImage) html = html.replace("</head>", `<link rel="preload" as="image" href="${firstImage[1]}" fetchpriority="high">\n</head>`);
+  }
   return html;
 }
 

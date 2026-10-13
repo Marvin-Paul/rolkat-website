@@ -5,6 +5,15 @@ const { pages, renderPage } = require("../page-renderer");
 const template = readFileSync(require("node:path").join(__dirname, "../wp-content/themes/rolkat/preview.html"), "utf8");
 const sectionIds = (html) => [...html.matchAll(/<section\b[^>]*id="([^"]+)"/g)].map((match) => match[1]);
 
+test("homepage requests slideshow photos immediately and preloads the configured first image", () => {
+  const html = renderPage(template, "/", { heroSlide1: "/assets/images/custom.jpg?x=1&y=2" });
+  assert.ok(html.includes('src="/assets/images/custom.jpg?x=1&amp;y=2"'));
+  assert.ok(html.includes('rel="preload" as="image" href="/assets/images/custom.jpg?x=1&amp;y=2" fetchpriority="high"'));
+  assert.equal((html.match(/class="hero-slide-image"/g) || []).length, 3);
+  assert.ok(!html.includes("hero-slide--fallback"));
+  assert.ok(!renderPage(template, "/administration").includes('rel="preload" as="image"'));
+});
+
 test("homepage restores overview sections while service details and administration remain independent", () => {
   const html = renderPage(template, "/");
   assert.deepEqual(sectionIds(html), ["home", "pillars", "why-rolkat", "services", "about", "team", "properties", "loan-calculator", "loan-process", "contact", "privacy"]);

@@ -613,9 +613,7 @@ h3 {
   position: relative;
   overflow: hidden;
   padding: clamp(64px, 9vw, 110px) 0 clamp(64px, 9vw, 110px);
-  background:
-    radial-gradient(ellipse at 90% 10%, rgba(240, 78, 35, 0.16), transparent 36%),
-    linear-gradient(135deg, var(--navy) 0%, var(--navy-deep) 55%, #183456 100%);
+  background: #475569;
   color: var(--paper);
 }
 
@@ -2660,10 +2658,19 @@ h3 {
   transform: translateX(-100%);
 }
 
+.hero-slide-image {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
 .hero-slide::before {
   content: "";
   position: absolute;
   inset: 0;
+  z-index: 1;
   background:
     radial-gradient(ellipse at 90% 10%, rgba(240, 78, 35, 0.13), transparent 38%),
     linear-gradient(135deg, rgba(11, 31, 58, 0.43) 0%, rgba(18, 42, 74, 0.41) 55%, rgba(24, 52, 86, 0.4) 100%);
@@ -2785,20 +2792,6 @@ h3 {
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;
-}
-
-/* Hero fallback gradients (used when images not set) */
-.hero-slide--fallback-1 {
-  background-image: radial-gradient(ellipse at 90% 10%, rgba(240, 78, 35, 0.16), transparent 36%),
-    linear-gradient(135deg, var(--navy) 0%, var(--navy-deep) 55%, #183456 100%);
-}
-.hero-slide--fallback-2 {
-  background-image: radial-gradient(ellipse at 10% 90%, rgba(240, 78, 35, 0.18), transparent 40%),
-    linear-gradient(145deg, #0f2a4d 0%, #14365d 55%, #1a406d 100%);
-}
-.hero-slide--fallback-3 {
-  background-image: radial-gradient(ellipse at 50% 30%, rgba(240, 78, 35, 0.15), transparent 45%),
-    linear-gradient(160deg, #102748 0%, #183357 55%, #0f2a4d 100%);
 }
 
 /* ================================
@@ -3258,6 +3251,16 @@ body[data-page] .section-heading h1 {
 body[data-page="administration"] .whatsapp-float { position: static; margin: 20px 24px 20px auto; }
 body[data-page="administration"] .back-to-top { display: none; }
 .hierarchy-section h2, .staff-register h2 { font-size: 24px; letter-spacing: 0; }
+.hierarchy-steps { list-style: none; display: grid; gap: 26px; margin: 0; padding: 0; }
+.hierarchy-step { position: relative; min-width: 0; }
+.hierarchy-step + .hierarchy-step { padding-top: 24px; }
+.hierarchy-step + .hierarchy-step::before { content: ""; position: absolute; top: 0; left: 50%; width: 1px; height: 24px; background: #8092a3; }
+.hierarchy-step-row { display: grid; grid-template-columns: repeat(var(--step-count, 1), minmax(0, 1fr)); gap: 18px; align-items: stretch; }
+.hierarchy-step--1 { --step-count: 1; }
+.hierarchy-step--2 { --step-count: 2; }
+.hierarchy-step--2 .hierarchy-step-row { grid-template-columns: repeat(2, minmax(0, calc((100% - 72px) / 5))); justify-content: center; }
+.hierarchy-step--3, .hierarchy-step--4 { --step-count: 5; }
+.hierarchy-step--1 .hierarchy-node { max-width: 280px; margin-inline: auto; }
 .hierarchy-tree, .hierarchy-tree ul { list-style: none; margin: 0; padding: 0; }
 .hierarchy-tree li { position: relative; min-width: 0; }
 .hierarchy-tree > li > .hierarchy-node, .hierarchy-tree > li > ul > li > .hierarchy-node { max-width: 280px; margin-inline: auto; }
@@ -3301,6 +3304,8 @@ body[data-page="administration"] .back-to-top { display: none; }
 @media (max-width: 980px) {
   .section-heading { align-items: flex-start; flex-direction: column; gap: 16px; }
   #team-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hierarchy-step-row, .hierarchy-step--2 .hierarchy-step-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hierarchy-step--1 .hierarchy-step-row { grid-template-columns: 1fr; }
   .hierarchy-tree > li > ul > li > ul { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
@@ -3330,6 +3335,8 @@ body[data-page="administration"] .back-to-top { display: none; }
   .administration-heading { flex-direction: column; gap: 16px; }
   .administration-member { padding: 22px; }
   .administration-actions { gap: 16px; }
+  .hierarchy-step-row, .hierarchy-step--2 .hierarchy-step-row { grid-template-columns: 1fr; }
+  .hierarchy-step + .hierarchy-step::before { left: 24px; }
   .hierarchy-tree > li > ul > li > ul { grid-template-columns: 1fr; border-top: 0; border-left: 1px solid #8092a3; padding-left: 20px; }
   .hierarchy-tree > li > ul > li > ul > li::before { left: -20px; top: 28px; width: 20px; height: 1px; }
   .hierarchy-tree > li > ul > li > ul::before { display: none; }

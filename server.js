@@ -7,6 +7,7 @@ const path = require("node:path");
 const root = path.join(__dirname, "wp-content", "themes", "rolkat");
 const projectRoot = __dirname;
 const dataFilePath = path.join(__dirname, "data", "site-data.json");
+const maxRequestBytes = 32 * 1024 * 1024;
 
 // Helper: load JSON data from disk
 async function loadData() {
@@ -34,14 +35,22 @@ async function saveData(data) {
 function parseJsonBody(req) {
   return new Promise((resolve, reject) => {
     let body = "";
+    let bytes = 0;
+    let tooLarge = false;
     req.on("data", (chunk) => {
-      body += chunk;
-      if (body.length > 2e6) {
-        // 2MB limit
-        reject(new Error("Payload too large"));
+      bytes += chunk.length;
+      if (bytes > maxRequestBytes) {
+        tooLarge = true;
+        body = "";
+        return;
       }
+      if (!tooLarge) body += chunk;
     });
     req.on("end", () => {
+      if (tooLarge) {
+        reject(Object.assign(new Error("Upload is too large. Please use smaller files (32 MB total request limit)."), { statusCode: 413 }));
+        return;
+      }
       if (!body) {
         resolve({});
         return;
@@ -49,7 +58,7 @@ function parseJsonBody(req) {
       try {
         resolve(JSON.parse(body));
       } catch (err) {
-        reject(new Error("Invalid JSON body"));
+        reject(Object.assign(new Error("Invalid JSON body"), { statusCode: 400 }));
       }
     });
     req.on("error", reject);
@@ -117,7 +126,7 @@ const staticRoutes = new Map([
   ["/admin/lucide.min.js", ["admin/lucide.min.js", "text/javascript; charset=utf-8"]],
 ]);
 
-const server = createServer(async (request, response) => {
+async function handleRequest(request, response) {
   const urlObj = new URL(request.url || "/", "http://127.0.0.1");
   const pathname = urlObj.pathname;
   const method = request.method.toUpperCase();
@@ -200,7 +209,7 @@ const server = createServer(async (request, response) => {
         message: "Thank you for reaching out! Our team will contact you shortly.",
       });
     } catch (err) {
-      sendJson(response, 500, { error: err.message });
+      sendJson(response, err.statusCode || 500, { error: err.message });
     }
     return;
   }
@@ -223,7 +232,7 @@ const server = createServer(async (request, response) => {
         sendJson(response, 401, { error: "Invalid username or password." });
       }
     } catch (err) {
-      sendJson(response, 500, { error: err.message });
+      sendJson(response, err.statusCode || 500, { error: err.message });
     }
     return;
   }
@@ -269,7 +278,7 @@ const server = createServer(async (request, response) => {
         await saveData(data);
         sendJson(response, 200, { success: true });
       } catch (err) {
-        sendJson(response, 500, { error: err.message });
+        sendJson(response, err.statusCode || 500, { error: err.message });
       }
       return;
     }
@@ -291,7 +300,7 @@ const server = createServer(async (request, response) => {
         await saveData(data);
         sendJson(response, 200, { success: true, images: data.images });
       } catch (err) {
-        sendJson(response, 500, { error: err.message });
+        sendJson(response, err.statusCode || 500, { error: err.message });
       }
       return;
     }
@@ -306,7 +315,7 @@ const server = createServer(async (request, response) => {
         await saveData(data);
         sendJson(response, 201, { success: true, item });
       } catch (err) {
-        sendJson(response, 500, { error: err.message });
+        sendJson(response, err.statusCode || 500, { error: err.message });
       }
       return;
     }
@@ -344,7 +353,7 @@ const server = createServer(async (request, response) => {
         await saveData(data);
         sendJson(response, 201, { success: true, item });
       } catch (err) {
-        sendJson(response, 500, { error: err.message });
+        sendJson(response, err.statusCode || 500, { error: err.message });
       }
       return;
     }
@@ -382,7 +391,7 @@ const server = createServer(async (request, response) => {
         await saveData(data);
         sendJson(response, 201, { success: true, item });
       } catch (err) {
-        sendJson(response, 500, { error: err.message });
+        sendJson(response, err.statusCode || 500, { error: err.message });
       }
       return;
     }
@@ -442,7 +451,7 @@ const server = createServer(async (request, response) => {
   if (route) {
     try {
       const file = await readFile(path.join(root, route[0]));
-      const body = route[0] === "preview.html" ? renderPage(file.toString("utf8"), pagePath) : file;
+      const body = route[0] === "preview.html" ? renderPage(file.toString("utf8"), pagePath, (await loadData()).images) : file;
       response.writeHead(200, {
         "Content-Type": route[1],
         "Cache-Control": "no-store",
@@ -509,6 +518,17 @@ const server = createServer(async (request, response) => {
 
   response.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
   response.end("Not found");
+}
+
+const server = createServer((request, response) => {
+  handleRequest(request, response).catch((error) => {
+    console.error("Request failed:", error);
+    if (!response.headersSent) {
+      sendJson(response, error.statusCode || 500, { error: error.message || "Could not complete the request." });
+    } else {
+      response.end();
+    }
+  });
 });
 
 const port = Number(process.env.PORT) || 5173;
