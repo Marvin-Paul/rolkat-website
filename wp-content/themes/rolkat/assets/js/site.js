@@ -397,7 +397,15 @@
       }
       const teamGrid = document.getElementById("team-grid") || document.getElementById("team-full-page-grid");
       if (teamGrid) {
-        const visibleTeam = teamGrid.id === "team-grid" ? team.slice(0, 3) : team;
+        let visibleTeam = team;
+        if (teamGrid.id === "team-grid") {
+          const leadershipRoles = ["Chief Executive Officer", "General Manager", "Credit Manager"];
+          const leaders = leadershipRoles
+            .map((role) => team.find((member) => member.role === role))
+            .filter(Boolean);
+          const leaderIds = new Set(leaders.map((member) => member.id));
+          visibleTeam = [...leaders, ...team.filter((member) => !leaderIds.has(member.id))].slice(0, 3);
+        }
         teamGrid.innerHTML = visibleTeam
           .map(
             (m) => {
