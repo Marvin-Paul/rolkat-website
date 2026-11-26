@@ -5,6 +5,7 @@ if (!defined('ABSPATH')) {
 }
 
 require_once get_template_directory() . '/inc/defaults.php';
+require_once get_template_directory() . '/inc/jobs.php';
 
 function rolkat_setup()
 {
@@ -26,21 +27,99 @@ add_action('after_setup_theme', 'rolkat_setup');
 function rolkat_fallback_menu()
 {
     $links = array(
+        __('About Us', 'rolkat') => array(home_url('/about/'), 'info'),
+        __('Team', 'rolkat') => array(get_post_type_archive_link('rolkat_team_member'), 'users'),
+        __('Job Opportunities', 'rolkat') => array(get_post_type_archive_link('job_listing'), 'briefcase'),
+    );
+    $top_links = array(
         __('Home', 'rolkat') => home_url('/'),
-        __('About Us', 'rolkat') => home_url('/about/'),
         __('Services', 'rolkat') => get_post_type_archive_link('rolkat_service'),
-        __('Team', 'rolkat') => get_post_type_archive_link('rolkat_team_member'),
         __('Contact', 'rolkat') => home_url('/contact/'),
     );
 
-    echo '<ul>';
-    foreach ($links as $label => $url) {
+    echo '<ul class="nav-menu">';
+    foreach ($top_links as $label => $url) {
         if ($url) {
-            printf('<li><a href="%1$s">%2$s</a></li>', esc_url($url), esc_html($label));
+            printf('<li><a class="nav-link" href="%1$s">%2$s</a></li>', esc_url($url), esc_html($label));
         }
     }
-    echo '</ul>';
+    printf(
+        '<li class="nav-item-dropdown"><a class="nav-link nav-link-dropdown" href="%1$s" aria-haspopup="true" aria-expanded="false">%2$s <i data-lucide="chevron-down" class="nav-chevron"></i></a><div class="nav-dropdown" role="menu">',
+        esc_url(home_url('/about/')),
+        esc_html__('Company', 'rolkat')
+    );
+    foreach ($links as $label => $link) {
+        if ($link[0]) {
+            printf(
+                '<a class="nav-dropdown-item" href="%1$s" role="menuitem"><div class="nav-dropdown-icon"><i data-lucide="%2$s"></i></div><div><strong>%3$s</strong></div></a>',
+                esc_url($link[0]),
+                esc_attr($link[1]),
+                esc_html($label)
+            );
+        }
+    }
+    echo '</div></li></ul>';
 }
+
+function rolkat_add_job_opportunities_to_company_menu($items, $args)
+{
+    if (empty($args->theme_location) || $args->theme_location !== 'primary') {
+        return $items;
+    }
+
+    $jobs_url = get_post_type_archive_link('job_listing');
+    if (!$jobs_url) {
+        return $items;
+    }
+
+    $company_item = null;
+    foreach ($items as $company_item) {
+        if ((int) $company_item->menu_item_parent === 0 && strtolower(wp_strip_all_tags($company_item->title)) === 'company') {
+            break;
+        }
+    }
+    if (!$company_item || (int) $company_item->menu_item_parent !== 0 || strtolower(wp_strip_all_tags($company_item->title)) !== 'company') {
+        return $items;
+    }
+
+    if (!is_array($company_item->classes)) {
+        $company_item->classes = array();
+    }
+    $company_item->classes[] = 'menu-item-has-children';
+
+    foreach ($items as $item) {
+        if (!isset($item->url) || untrailingslashit($item->url) !== untrailingslashit($jobs_url)) {
+            continue;
+        }
+        $item->title = __('Job Opportunities', 'rolkat');
+        $item->menu_item_parent = (string) $company_item->ID;
+        return $items;
+    }
+
+    $job_item = clone $company_item;
+    $job_item->ID = PHP_INT_MAX;
+    $job_item->db_id = PHP_INT_MAX;
+    $job_item->menu_item_parent = (string) $company_item->ID;
+    $job_item->menu_order = count($items) + 1;
+    $job_item->object_id = 0;
+    $job_item->object = 'custom';
+    $job_item->type = 'custom';
+    $job_item->type_label = __('Custom Link', 'rolkat');
+    $job_item->title = __('Job Opportunities', 'rolkat');
+    $job_item->url = $jobs_url;
+    $job_item->target = '';
+    $job_item->attr_title = '';
+    $job_item->description = '';
+    $job_item->classes = array('menu-item', 'menu-item-type-custom', 'menu-item-object-custom');
+    $job_item->xfn = '';
+    $job_item->current = is_post_type_archive('job_listing') || is_singular('job_listing');
+    $job_item->current_item_ancestor = false;
+    $job_item->current_item_parent = false;
+    $items[] = $job_item;
+
+    return $items;
+}
+add_filter('wp_nav_menu_objects', 'rolkat_add_job_opportunities_to_company_menu', 10, 2);
 
 function rolkat_enqueue_assets()
 {
@@ -68,9 +147,16 @@ function rolkat_enqueue_assets()
         true
     );
     wp_enqueue_script(
+        'rolkat-hierarchy',
+        get_template_directory_uri() . '/assets/js/hierarchy.js',
+        array(),
+        $theme_version,
+        true
+    );
+    wp_enqueue_script(
         'rolkat-site',
         get_template_directory_uri() . '/assets/js/site.js',
-        array('rolkat-lucide', 'rolkat-lottie'),
+        array('rolkat-lucide', 'rolkat-lottie', 'rolkat-hierarchy'),
         $theme_version,
         true
     );

@@ -33,6 +33,7 @@ $home_url = home_url('/');
             wp_nav_menu(array(
                 'theme_location' => 'primary',
                 'container' => false,
+                'menu_class' => 'nav-menu',
                 'fallback_cb' => 'rolkat_fallback_menu',
                 'depth' => 1,
             ));

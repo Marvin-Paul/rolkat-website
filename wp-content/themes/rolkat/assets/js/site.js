@@ -384,21 +384,13 @@
       const chart = document.getElementById("administration-chart");
       if (chart) {
         const renderNode = (member) => {
-          const level = member.level === "Executive" ? "executive" : member.level === "Manager" ? "manager" : "support";
+          const level = window.RolkatHierarchy.getPositionTier(member);
           const portrait = member.image ? `<img class="hierarchy-portrait" src="${escape(member.image)}" alt="" loading="lazy">` : "";
           return `<a class="hierarchy-node hierarchy-node--${level}${portrait ? " hierarchy-node--photo" : ""}" href="#staff-${escape(member.id)}">${portrait}<strong>${escape(member.name)}</strong><span>${escape(member.role)}</span></a>`;
         };
-        const hierarchyRows = [
-          ["team-1"],
-          ["team-2", "team-3"],
-          ["team-10", "team-6", "team-7", "team-5", "team-4"],
-          ["team-11", "team-8", "team-13", "team-9", "team-12"],
-        ];
-        const rowMarkup = hierarchyRows
-          .map((row, index) => {
-            const members = row.map((id) => memberById.get(id)).filter(Boolean);
-            if (!members.length) return "";
-            return `<li class="hierarchy-step hierarchy-step--${index + 1}"><div class="hierarchy-step-row">${members.map(renderNode).join("")}</div></li>`;
+        const rowMarkup = window.RolkatHierarchy.buildHierarchyRows(team)
+          .map(({ tier, members }) => {
+            return `<li class="hierarchy-step hierarchy-step--${tier}"><div class="hierarchy-step-row">${members.map(renderNode).join("")}</div></li>`;
           })
           .join("");
         chart.innerHTML = rowMarkup ? `<ol class="hierarchy-steps">${rowMarkup}</ol>` : "";

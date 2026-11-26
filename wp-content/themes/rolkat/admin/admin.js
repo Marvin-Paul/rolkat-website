@@ -1114,6 +1114,7 @@ function switchTab(tabId) {
     documents: "Documents & PDFs Manager",
     properties: "Property Listings Manager",
     services: "Services Manager",
+    jobs: "Jobs & Applicants",
     team: "Administration Profiles",
     submissions: "Client Enquiries",
   };
@@ -1121,6 +1122,7 @@ function switchTab(tabId) {
 
   // close mobile nav if open
   document.querySelector(".admin-sidebar").classList.remove("open");
+  if (tabId === "jobs" && window.RolkatJobsAdmin) window.RolkatJobsAdmin.load();
 
   if (window.lucide) {
     window.lucide.createIcons();

@@ -206,16 +206,6 @@
       "reportsTo": ""
     },
     {
-      "id": "team-2",
-      "name": "Nakirijja Ruth",
-      "image": "/assets/images/nakirijja-ruth.jpg",
-      "role": "General Manager",
-      "bio": "",
-      "rank": 2,
-      "level": "Executive",
-      "reportsTo": "team-1"
-    },
-    {
       "id": "team-3",
       "name": "Karungi Micheal",
       "image": "/assets/images/karungi-micheal.jpg",
@@ -223,7 +213,7 @@
       "bio": "",
       "rank": 3,
       "level": "Manager",
-      "reportsTo": "team-2"
+      "reportsTo": "team-10"
     },
     {
       "id": "team-4",
@@ -250,8 +240,8 @@
       "rank": 6,
       "name": "Ssempala Musa",
       "image": "/assets/images/bukenya-ibra.jpg",
-      "role": "Recovery  Manager",
-      "level": "Manager",
+      "role": "Loans Officer",
+      "level": "Credit team",
       "reportsTo": "team-2",
       "bio": "",
       "pdf": "",
@@ -264,7 +254,7 @@
       "image": "/assets/images/bukenya-ibra-profile.jpg",
       "role": "Boda Boda Manager",
       "level": "Manager",
-      "reportsTo": "team-2",
+      "reportsTo": "team-10",
       "bio": ""
     },
     {
@@ -291,9 +281,9 @@
       "rank": 10,
       "name": "Nakyanja Immy",
       "image": "/assets/images/nakyanja-immaculate.jpg",
-      "role": "Administrator",
+      "role": "General Manager",
       "level": "Administration",
-      "reportsTo": "team-5",
+      "reportsTo": "team-1",
       "bio": "",
       "pdf": "",
       "pdfUrl": ""

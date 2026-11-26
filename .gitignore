@@ -1,5 +1,7 @@
 node_modules/
 .qodo/
+data/job-applications.json
+data/job-uploads/
 .DS_Store
 Thumbs.db
 *.log

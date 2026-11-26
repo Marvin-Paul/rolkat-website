@@ -1,13 +1,18 @@
 const { createServer } = require("node:http");
 const { pages, renderPage } = require("./page-renderer");
-const { readFile, writeFile } = require("node:fs/promises");
+const { mkdir, readFile, unlink, writeFile } = require("node:fs/promises");
 const { existsSync } = require("node:fs");
 const path = require("node:path");
+const { randomBytes, randomUUID } = require("node:crypto");
+const { APPLICATION_STATUSES, DOCX_MIME, MAX_RESUME_BYTES, isPublicJob, validateApplication, validateJob } = require("./job-board");
 
 const root = path.join(__dirname, "wp-content", "themes", "rolkat");
 const projectRoot = __dirname;
 const dataFilePath = path.join(__dirname, "data", "site-data.json");
+const jobsDataFilePath = process.env.ROLKAT_JOBS_DATA_FILE || path.join(__dirname, "data", "job-applications.json");
+const jobUploadsDir = process.env.ROLKAT_JOB_UPLOADS_DIR || path.join(__dirname, "data", "job-uploads");
 const maxRequestBytes = 32 * 1024 * 1024;
+const maxApplicationRequestBytes = Math.ceil(MAX_RESUME_BYTES * 4 / 3) + 128 * 1024;
 
 // Helper: load JSON data from disk
 async function loadData() {
@@ -31,15 +36,49 @@ async function saveData(data) {
   await writeFile(dataFilePath, JSON.stringify(data, null, 2), "utf-8");
 }
 
+async function loadJobsData() {
+  try {
+    const raw = await readFile(jobsDataFilePath, "utf-8");
+    const data = JSON.parse(raw);
+    return {
+      jobs: Array.isArray(data.jobs) ? data.jobs : [],
+      applications: Array.isArray(data.applications) ? data.applications : [],
+    };
+  } catch (error) {
+    if (error.code === "ENOENT") return { jobs: [], applications: [] };
+    throw error;
+  }
+}
+
+async function saveJobsData(data) {
+  await mkdir(path.dirname(jobsDataFilePath), { recursive: true });
+  await writeFile(jobsDataFilePath, JSON.stringify(data, null, 2), "utf-8");
+}
+
+async function removePrivateResume(key) {
+  if (!key) return;
+  const fileName = path.basename(key);
+  const uploadRoot = path.resolve(jobUploadsDir);
+  const filePath = path.resolve(uploadRoot, fileName);
+  if (fileName !== key || !filePath.startsWith(uploadRoot + path.sep)) {
+    throw Object.assign(new Error("Invalid private CV storage path."), { statusCode: 500 });
+  }
+  try {
+    await unlink(filePath);
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+}
+
 // Helper: parse JSON request body
-function parseJsonBody(req) {
+function parseJsonBody(req, byteLimit = maxRequestBytes) {
   return new Promise((resolve, reject) => {
     let body = "";
     let bytes = 0;
     let tooLarge = false;
     req.on("data", (chunk) => {
       bytes += chunk.length;
-      if (bytes > maxRequestBytes) {
+      if (bytes > byteLimit) {
         tooLarge = true;
         body = "";
         return;
@@ -48,7 +87,7 @@ function parseJsonBody(req) {
     });
     req.on("end", () => {
       if (tooLarge) {
-        reject(Object.assign(new Error("Upload is too large. Please use smaller files (32 MB total request limit)."), { statusCode: 413 }));
+        reject(Object.assign(new Error(`Request is too large. The limit is ${Math.ceil(byteLimit / (1024 * 1024))} MB.`), { statusCode: 413 }));
         return;
       }
       if (!body) {
@@ -78,7 +117,7 @@ function sendJson(res, statusCode, payload) {
 }
 
 // Simple in-memory session tokens
-const activeSessions = new Set(["admin-default-session-token"]);
+const activeSessions = new Set();
 
 function isAuthorized(req) {
   const authHeader = req.headers["authorization"] || "";
@@ -112,7 +151,9 @@ const staticRoutes = new Map([
   ["/", ["preview.html", "text/html; charset=utf-8"]],
   ["/preview.html", ["preview.html", "text/html; charset=utf-8"]],
   ["/style.css", ["style.css", "text/css; charset=utf-8"]],
+  ["/assets/css/jobs.css", ["assets/css/jobs.css", "text/css; charset=utf-8"]],
   ["/assets/js/site.js", ["assets/js/site.js", "text/javascript; charset=utf-8"]],
+  ["/assets/js/jobs.js", ["assets/js/jobs.js", "text/javascript; charset=utf-8"]],
   ["/assets/js/lucide.min.js", ["assets/js/lucide.min.js", "text/javascript; charset=utf-8"]],
   ["/assets/js/lottie.min.js", ["assets/js/lottie.min.js", "text/javascript; charset=utf-8"]],
   ["/assets/lottie/finance-growth.json", ["assets/lottie/finance-growth.json", "application/json; charset=utf-8"]],
@@ -172,6 +213,66 @@ async function handleRequest(request, response) {
     return;
   }
 
+  if (pathname === "/api/jobs" && method === "GET") {
+    const data = await loadJobsData();
+    sendJson(response, 200, { jobs: data.jobs.filter((job) => isPublicJob(job)).map(({ id, slug, title, department, location, job_type, salary_range, description, requirements, summary, deadline }) => ({
+      id, slug, title, department, location, job_type, salary_range, description, requirements, summary, deadline,
+    })) });
+    return;
+  }
+
+  if (pathname === "/api/applications" && method === "POST") {
+    try {
+      const body = await parseJsonBody(request, maxApplicationRequestBytes);
+      if (!body || typeof body !== "object" || Array.isArray(body)) {
+        sendJson(response, 400, { error: "Application data must be a JSON object." });
+        return;
+      }
+      if (body.rolkat_application_trap || body.company_website) {
+        sendJson(response, 400, { error: "This form could not be verified. Refresh the page and try again." });
+        return;
+      }
+      const data = await loadJobsData();
+      const job = data.jobs.find((item) => item.id === String(body.job_id) || item.slug === String(body.job_id));
+      const applicant = validateApplication(body, job);
+      const id = randomUUID();
+      const fileName = `${id}.${applicant.resume.extension}`;
+      await mkdir(jobUploadsDir, { recursive: true });
+      await writeFile(path.join(jobUploadsDir, fileName), applicant.resume.file, { flag: "wx" });
+      const application = {
+        id,
+        job_id: job.id,
+        applicant_name: applicant.applicant_name,
+        email: applicant.email,
+        phone: applicant.phone,
+        resume_name: applicant.resume.name,
+        resume_key: fileName,
+        cover_letter: applicant.cover_letter,
+        portfolio_url: applicant.portfolio_url,
+        status: "new",
+        applied_at: new Date().toISOString(),
+      };
+      data.applications.push(application);
+      try {
+        await saveJobsData(data);
+      } catch (error) {
+        try {
+          await removePrivateResume(fileName);
+        } catch (cleanupError) {
+          console.error("Could not remove a CV after application storage failed:", cleanupError);
+        }
+        throw error;
+      }
+      sendJson(response, 201, {
+        success: true,
+        message: "Thanks for applying. Your application has been recorded.",
+      });
+    } catch (error) {
+      sendJson(response, error.statusCode || 500, { error: error.message || "Could not save your application." });
+    }
+    return;
+  }
+
   // 2. Public Contact Enquiry: POST /api/contact
   if (pathname === "/api/contact" && method === "POST") {
     try {
@@ -225,7 +326,7 @@ async function handleRequest(request, response) {
       const expectedPass = cfg.adminPassword || "rolkat2026";
 
       if (username === expectedUser && password === expectedPass) {
-        const token = "tok-" + Math.random().toString(36).substring(2) + Date.now().toString(36);
+        const token = randomBytes(32).toString("hex");
         activeSessions.add(token);
         sendJson(response, 200, { success: true, token });
       } else {
@@ -263,6 +364,133 @@ async function handleRequest(request, response) {
 
       sendJson(response, 200, { ...data, documents });
       return;
+    }
+
+    if (pathname === "/api/admin/jobs" && method === "GET") {
+      const jobsData = await loadJobsData();
+      const jobs = jobsData.jobs.map((job) => ({
+        ...job,
+        applicant_count: jobsData.applications.filter((application) => application.job_id === job.id).length,
+      }));
+      sendJson(response, 200, { jobs, applications: jobsData.applications.map(({ resume_key, ...application }) => application) });
+      return;
+    }
+
+    if (pathname === "/api/admin/jobs" && method === "POST") {
+      try {
+        const jobsData = await loadJobsData();
+        const job = validateJob(await parseJsonBody(request));
+        job.id = randomUUID();
+        job.slug = `${job.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}-${job.id.slice(0, 8)}`;
+        job.created_at = new Date().toISOString();
+        jobsData.jobs.push(job);
+        await saveJobsData(jobsData);
+        sendJson(response, 201, { success: true, job });
+      } catch (error) {
+        sendJson(response, error.statusCode || 500, { error: error.message });
+      }
+      return;
+    }
+
+    const adminJobMatch = pathname.match(/^\/api\/admin\/jobs\/([^/]+)$/);
+    if (adminJobMatch) {
+      const id = adminJobMatch[1];
+      const jobsData = await loadJobsData();
+      const index = jobsData.jobs.findIndex((job) => job.id === id);
+      if (index < 0) {
+        sendJson(response, 404, { error: "Job not found." });
+        return;
+      }
+      if (method === "PUT") {
+        try {
+          const updated = validateJob(await parseJsonBody(request));
+          jobsData.jobs[index] = { ...jobsData.jobs[index], ...updated, id };
+          await saveJobsData(jobsData);
+          sendJson(response, 200, { success: true, job: jobsData.jobs[index] });
+        } catch (error) {
+          sendJson(response, error.statusCode || 500, { error: error.message });
+        }
+        return;
+      }
+      if (method === "DELETE") {
+        const removedApplications = jobsData.applications.filter((application) => application.job_id === id);
+        for (const application of removedApplications) await removePrivateResume(application.resume_key);
+        jobsData.jobs.splice(index, 1);
+        jobsData.applications = jobsData.applications.filter((application) => application.job_id !== id);
+        await saveJobsData(jobsData);
+        sendJson(response, 200, { success: true });
+        return;
+      }
+    }
+
+    if (pathname === "/api/admin/applications.csv" && method === "GET") {
+      const jobsData = await loadJobsData();
+      const rows = [["Applied at", "Job", "Name", "Email", "Phone", "Status", "Portfolio", "Cover letter"]];
+      const jobTitle = new Map(jobsData.jobs.map((job) => [job.id, job.title]));
+      for (const item of jobsData.applications) {
+        rows.push([item.applied_at, jobTitle.get(item.job_id) || "", item.applicant_name, item.email, item.phone, item.status, item.portfolio_url || "", item.cover_letter || ""]);
+      }
+      const csv = rows.map((row) => row.map((value) => {
+        const text = String(value).replace(/^[\s]*[=+\-@]/, (prefix) => `'${prefix}`);
+        return `"${text.replace(/"/g, '""')}"`;
+      }).join(",")).join("\r\n");
+      response.writeHead(200, {
+        "Content-Type": "text/csv; charset=utf-8",
+        "Content-Disposition": 'attachment; filename="rolkat-job-applicants.csv"',
+        "Cache-Control": "no-store",
+      });
+      response.end(csv);
+      return;
+    }
+
+    const adminApplicationMatch = pathname.match(/^\/api\/admin\/applications\/([^/]+)(?:\/resume)?$/);
+    if (adminApplicationMatch) {
+      const id = adminApplicationMatch[1];
+      const jobsData = await loadJobsData();
+      const application = jobsData.applications.find((item) => item.id === id);
+      if (!application) {
+        sendJson(response, 404, { error: "Application not found." });
+        return;
+      }
+      if (pathname.endsWith("/resume") && method === "GET") {
+        try {
+          const key = path.basename(application.resume_key || "");
+          if (!key || key !== application.resume_key) throw new Error("Invalid resume key");
+          const filePath = path.resolve(jobUploadsDir, key);
+          if (!filePath.startsWith(path.resolve(jobUploadsDir) + path.sep)) throw new Error("Invalid resume path");
+          const file = await readFile(filePath);
+          const extension = path.extname(key).toLowerCase();
+          const contentType = extension === ".pdf" ? "application/pdf" : DOCX_MIME;
+          response.writeHead(200, {
+            "Content-Type": contentType,
+            "Content-Disposition": `attachment; filename="${path.basename(application.resume_name).replace(/["\\]/g, "")}"`,
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+          });
+          response.end(file);
+        } catch (error) {
+          sendJson(response, 404, { error: "Resume file not found." });
+        }
+        return;
+      }
+      if (method === "PUT") {
+        const body = await parseJsonBody(request);
+        if (!APPLICATION_STATUSES.includes(body.status)) {
+          sendJson(response, 400, { error: "Choose a valid application status." });
+          return;
+        }
+        application.status = body.status;
+        await saveJobsData(jobsData);
+        sendJson(response, 200, { success: true });
+        return;
+      }
+      if (method === "DELETE") {
+        await removePrivateResume(application.resume_key);
+        jobsData.applications = jobsData.applications.filter((item) => item.id !== id);
+        await saveJobsData(jobsData);
+        sendJson(response, 200, { success: true });
+        return;
+      }
     }
 
     // PUT /api/admin/settings
@@ -447,11 +675,21 @@ async function handleRequest(request, response) {
   // --- Static Files ---
   // Predefined static routes (high-priority)
   const pagePath = pathname.replace(/\/$/, "") || "/";
-  const route = pages[pagePath] ? ["preview.html", "text/html; charset=utf-8"] : staticRoutes.get(pathname);
+  const isCareersRoute = pagePath === "/careers" || /^\/careers\/[^/]+$/.test(pagePath);
+  const route = (pages[pagePath] || isCareersRoute) ? ["preview.html", "text/html; charset=utf-8"] : staticRoutes.get(pathname);
   if (route) {
     try {
       const file = await readFile(path.join(root, route[0]));
-      const body = route[0] === "preview.html" ? renderPage(file.toString("utf8"), pagePath, (await loadData()).images) : file;
+      let body = file;
+      if (route[0] === "preview.html") {
+        const data = await loadData();
+        const jobsData = await loadJobsData();
+        body = renderPage(file.toString("utf8"), pagePath, data.images, jobsData.jobs);
+        if (pagePath.startsWith("/careers")) {
+          body = body.replace("</head>", '<link rel="stylesheet" href="/assets/css/jobs.css">\n</head>');
+          body = body.replace("</head>", '<script>window.rolkatJobs={apiUrl:"/api/applications",maxFileBytes:5242880};</script>\n</head>');
+        }
+      }
       response.writeHead(200, {
         "Content-Type": route[1],
         "Cache-Control": "no-store",
@@ -520,7 +758,8 @@ async function handleRequest(request, response) {
   response.end("Not found");
 }
 
-const server = createServer((request, response) => {
+function createPreviewServer() {
+  return createServer((request, response) => {
   handleRequest(request, response).catch((error) => {
     console.error("Request failed:", error);
     if (!response.headersSent) {
@@ -529,10 +768,16 @@ const server = createServer((request, response) => {
       response.end();
     }
   });
-});
+  });
+}
 
-const port = Number(process.env.PORT) || 5173;
-server.listen(port, "127.0.0.1", () => {
-  console.log(`ROLKAT website running at http://127.0.0.1:${port}`);
-  console.log(`ROLKAT Admin Portal running at http://127.0.0.1:${port}/admin`);
-});
+if (require.main === module) {
+  const server = createPreviewServer();
+  const port = Number(process.env.PORT) || 5173;
+  server.listen(port, "127.0.0.1", () => {
+    console.log(`ROLKAT website running at http://127.0.0.1:${port}`);
+    console.log(`ROLKAT Admin Portal running at http://127.0.0.1:${port}/admin`);
+  });
+}
+
+module.exports = { createPreviewServer, handleRequest, loadJobsData, saveJobsData };
