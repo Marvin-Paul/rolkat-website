@@ -6,7 +6,7 @@ const path = require("node:path");
 const { readFileSync } = require("node:fs");
 require("../lib/load-env").loadEnvFile(path.join(__dirname, "..", ".env"));
 const store = require("../lib/store");
-const { closeMediaDb, isConfigured } = require("../lib/media-db");
+const { closeDatabase, isConfigured } = require("../lib/database");
 
 async function main() {
   const file = process.argv[2];
@@ -16,7 +16,7 @@ async function main() {
   for (const submission of submissions) {
     if (await store.insert("submissions", submission)) added += 1;
   }
-  console.log(`${added} of ${submissions.length} enquiries imported into ${isConfigured() ? "MySQL" : "data/private-data.json"}.`);
+  console.log(`${added} of ${submissions.length} enquiries imported into ${isConfigured() ? "the database" : "data/private-data.json"}.`);
 }
 
 main()
@@ -24,4 +24,4 @@ main()
     console.error(error.message);
     process.exitCode = 1;
   })
-  .finally(closeMediaDb);
+  .finally(closeDatabase);

@@ -50,8 +50,8 @@ npm run dev
 
 - Public site: http://127.0.0.1:5173  
 - Admin: http://127.0.0.1:5173/admin (user `admin`; set `ADMIN_PASSWORD` in `.env` first, see `.env.example`)  
-- Without `MYSQL_*` settings, content is stored in `data/site-data.json` and enquiries in the ignored `data/private-data.json`.
-- With `MYSQL_*` settings (required on Vercel), enquiries, jobs, applications, CVs, admin logins and admin edits are stored in MySQL. Once a section (settings, images, services, properties or team) is edited in the admin portal, the database copy replaces that section of `site-data.json`.
+- Without `DATABASE_URL`, content is stored in `data/site-data.json` and enquiries in the ignored `data/private-data.json`.
+- With `DATABASE_URL` (a Postgres database, required on Vercel), enquiries, jobs, applications, CVs, admin logins and admin edits are stored in Postgres. Once a section (settings, images, services, properties or team) is edited in the admin portal, the database copy replaces that section of `site-data.json`.
 - `npm run import:enquiries -- old-site-data.json` copies enquiries from an older `site-data.json`.
 - Preview job and applicant data is stored in the ignored `data/job-applications.json`; private CV files go in ignored `data/job-uploads/`.
 - Visit http://127.0.0.1:5173/careers to preview job listings and application forms. Manage test jobs/applicants at **Admin → Preview Jobs & Applicants**. Preview jobs and applications are stored locally, are not synchronized with WordPress, and do **not** send email. Review live-site applications through **WordPress Admin → Jobs → Applicants** and publish live vacancies through **WordPress Admin → Jobs**.

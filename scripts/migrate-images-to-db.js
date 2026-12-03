@@ -1,19 +1,14 @@
 #!/usr/bin/env node
 /**
- * Upload all theme images into the Namecheap MySQL media table.
+ * Upload all theme images into the database media table.
  * Run on the hosting box (or any host that can reach the DB):
  *   node scripts/migrate-images-to-db.js
  */
 const { readdir, readFile, stat } = require("node:fs/promises");
 const path = require("node:path");
 const { loadEnvFile } = require("../lib/load-env");
-const {
-  isConfigured,
-  ensureSchema,
-  upsertMedia,
-  listMedia,
-  closeMediaDb,
-} = require("../lib/media-db");
+const { closeDatabase, isConfigured } = require("../lib/database");
+const { upsertMedia, listMedia } = require("../lib/media-db");
 
 const MIME_BY_EXT = {
   ".jpg": "image/jpeg",
@@ -45,11 +40,10 @@ async function collectFiles(dir, base = dir) {
 async function main() {
   loadEnvFile(path.join(__dirname, "..", ".env"));
   if (!isConfigured()) {
-    console.error("MySQL is not configured. Set MYSQL_* in .env first.");
+    console.error("No database is configured. Set DATABASE_URL first.");
     process.exit(1);
   }
 
-  await ensureSchema();
   const imagesRoot = path.join(
     __dirname,
     "..",
@@ -81,15 +75,15 @@ async function main() {
   const listed = await listMedia();
   const totalBytes = listed.reduce((sum, row) => sum + Number(row.size || 0), 0);
   console.log(
-    `Done. ${listed.length} media row(s), ${Math.round(totalBytes / 1024 / 1024)} MB in MySQL.`
+    `Done. ${listed.length} media row(s), ${Math.round(totalBytes / 1024 / 1024)} MB in the database.`
   );
-  await closeMediaDb();
+  await closeDatabase();
 }
 
 main().catch(async (err) => {
   console.error(err);
   try {
-    await closeMediaDb();
+    await closeDatabase();
   } catch (_e) {
     // ignore
   }

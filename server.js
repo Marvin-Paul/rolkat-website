@@ -4,13 +4,8 @@ const { readFile } = require("node:fs/promises");
 const { existsSync } = require("node:fs");
 const path = require("node:path");
 const { loadEnvFile } = require("./lib/load-env");
-const {
-  isConfigured: isMediaDbConfigured,
-  ensureSchema: ensureMediaSchema,
-  getMedia,
-  upsertMedia,
-  listMedia,
-} = require("./lib/media-db");
+const { isConfigured: isMediaDbConfigured } = require("./lib/database");
+const { getMedia, upsertMedia, listMedia } = require("./lib/media-db");
 
 loadEnvFile(path.join(__dirname, ".env"));
 const { randomUUID } = require("node:crypto");
@@ -513,14 +508,13 @@ async function handleRequest(request, response) {
       return;
     }
 
-    // GET /api/admin/media — list media stored in MySQL
+    // GET /api/admin/media — list media stored in the database
     if (pathname === "/api/admin/media" && method === "GET") {
       try {
         if (!isMediaDbConfigured()) {
           sendJson(response, 200, { items: [], configured: false });
           return;
         }
-        await ensureMediaSchema();
         const items = await listMedia();
         sendJson(response, 200, { items, configured: true });
       } catch (err) {
@@ -529,11 +523,11 @@ async function handleRequest(request, response) {
       return;
     }
 
-    // POST /api/admin/media — upload binary image into MySQL
+    // POST /api/admin/media — upload binary image into the database
     if (pathname === "/api/admin/media" && method === "POST") {
       try {
         if (!isMediaDbConfigured()) {
-          sendJson(response, 503, { error: "MySQL media storage is not configured." });
+          sendJson(response, 503, { error: "Image storage is not configured." });
           return;
         }
         const url = new URL(request.url || "/", `http://${request.headers.host || "localhost"}`);
@@ -768,7 +762,7 @@ async function handleRequest(request, response) {
     }
   }
 
-  // Media images from MySQL (preferred) with filesystem fallback
+  // Media images from the database (preferred) with filesystem fallback
   if (pathname.startsWith("/assets/images/")) {
     const normalized = path.normalize(pathname).replace(/\\/g, "/");
     if (normalized.startsWith("/assets/images/")) {
@@ -781,7 +775,7 @@ async function handleRequest(request, response) {
               "Content-Type": media.mimeType || mimeFor(mediaPath),
               "Cache-Control": "public, max-age=86400",
               "X-Content-Type-Options": "nosniff",
-              "X-Rolkat-Media": "mysql",
+              "X-Rolkat-Media": "database",
             });
             response.end(media.data);
             return;

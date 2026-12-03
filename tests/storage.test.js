@@ -1,16 +1,16 @@
 /**
  * @jest-environment node
  */
-// The MySQL half runs when TEST_MYSQL_PORT points at a disposable server with a rolkat_test database.
+// The Postgres half runs when TEST_DATABASE_URL points at a disposable database; its tables are dropped.
 const { copyFile, mkdtemp, readFile, rm } = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 
 const bundledContent = path.join(__dirname, "..", "data", "site-data.json");
 const backends = [["JSON files", false]];
-if (process.env.TEST_MYSQL_PORT) backends.push(["MySQL with no writable files", true]);
+if (process.env.TEST_DATABASE_URL) backends.push(["Postgres with no writable files", true]);
 
-describe.each(backends)("storage using %s", (_name, useMysql) => {
+describe.each(backends)("storage using %s", (_name, useDatabase) => {
   const originalEnv = { ...process.env };
   let directory;
   let servers;
@@ -19,10 +19,10 @@ describe.each(backends)("storage using %s", (_name, useMysql) => {
   async function startInstance() {
     jest.resetModules();
     const { createPreviewServer } = require("../server");
-    const { closeMediaDb, getPool } = require("../lib/media-db");
+    const { closeDatabase, getPool } = require("../lib/database");
     const server = createPreviewServer();
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-    servers.push({ server, closeMediaDb });
+    servers.push({ server, closeDatabase });
     const origin = `http://127.0.0.1:${server.address().port}`;
     const send = (url, method = "GET", body, token) =>
       fetch(origin + url, {
@@ -44,29 +44,25 @@ describe.each(backends)("storage using %s", (_name, useMysql) => {
     const contentFile = path.join(directory, "site-data.json");
     await copyFile(bundledContent, contentFile);
     process.env.ROLKAT_CONTENT_FILE = contentFile;
-    // /dev/null/... can never be created, so any stray file write fails the MySQL run.
-    const writable = useMysql ? "/dev/null" : directory;
+    // /dev/null/... can never be created, so any stray file write fails the Postgres run.
+    const writable = useDatabase ? "/dev/null" : directory;
     process.env.ROLKAT_PRIVATE_DATA_FILE = path.join(writable, "private.json");
     process.env.ROLKAT_JOBS_DATA_FILE = path.join(writable, "jobs.json");
     process.env.ROLKAT_JOB_UPLOADS_DIR = path.join(writable, "cvs");
-    if (useMysql) {
-      Object.assign(process.env, {
-        MYSQL_HOST: "127.0.0.1",
-        MYSQL_PORT: process.env.TEST_MYSQL_PORT,
-        MYSQL_USER: "root",
-        MYSQL_PASSWORD: process.env.TEST_MYSQL_PASSWORD || "",
-        MYSQL_DATABASE: "rolkat_test",
-      });
-      const { getPool } = await startInstance();
-      const pool = await getPool();
-      await pool.query("DROP TABLE IF EXISTS site_values, site_records, private_files, admin_sessions");
+    if (useDatabase) {
+      process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
+      const { Client } = require("pg");
+      const client = new Client({ connectionString: process.env.TEST_DATABASE_URL });
+      await client.connect();
+      await client.query("DROP TABLE IF EXISTS site_values, site_records, private_files, admin_sessions, media");
+      await client.end();
     }
   });
 
   afterEach(async () => {
-    for (const { server, closeMediaDb } of servers) {
+    for (const { server, closeDatabase } of servers) {
       await new Promise((resolve) => server.close(resolve));
-      await closeMediaDb();
+      await closeDatabase();
     }
     process.env = { ...originalEnv };
     await rm(directory, { recursive: true, force: true });
@@ -118,7 +114,7 @@ describe.each(backends)("storage using %s", (_name, useMysql) => {
     expect(reply.status).toBe(503);
   });
 
-  if (useMysql) {
+  if (useDatabase) {
     test("shares logins, jobs and CVs between instances and leaves files alone", async () => {
       const first = await startInstance();
       const second = await startInstance();
@@ -141,13 +137,13 @@ describe.each(backends)("storage using %s", (_name, useMysql) => {
 
       expect((await second.send(`/api/admin/jobs/${job.id}`, "DELETE", null, token)).status).toBe(200);
       const pool = await first.getPool();
-      expect((await pool.query("SELECT name FROM private_files"))[0]).toHaveLength(0);
-      expect((await pool.query("SELECT id FROM site_records"))[0]).toHaveLength(0);
+      expect((await pool.query("SELECT name FROM private_files")).rows).toHaveLength(0);
+      expect((await pool.query("SELECT id FROM site_records")).rows).toHaveLength(0);
       expect(await readFile(process.env.ROLKAT_CONTENT_FILE)).toEqual(await readFile(bundledContent));
     });
 
     test("keeps public pages up and reports the failure when the database is down", async () => {
-      process.env.MYSQL_PORT = "1";
+      process.env.DATABASE_URL = "postgres://nobody:nothing@127.0.0.1:1/none";
       jest.spyOn(console, "error").mockImplementation(() => {});
       const site = await startInstance();
       expect((await site.send("/")).status).toBe(200);
