@@ -8,7 +8,8 @@
     "start": "node server.js",
     "build": "node scripts/build-public.js",
     "migrate:images": "node scripts/migrate-images-to-db.js",
-    "test": "jest --runInBand && node --test tests/page-renderer.test.js"
+    "test": "jest --runInBand && node --test tests/page-renderer.test.js",
+    "import:enquiries": "node scripts/import-enquiries.js"
   },
   "engines": {
     "node": "26.x"

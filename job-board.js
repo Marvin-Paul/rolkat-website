@@ -1,7 +1,8 @@
 const JOB_TYPES = ["Full-time", "Part-time", "Contract", "Internship"];
 const JOB_STATUSES = ["open", "closed", "draft"];
 const APPLICATION_STATUSES = ["new", "reviewed", "shortlisted", "rejected"];
-const MAX_RESUME_BYTES = 5 * 1024 * 1024;
+// CVs are sent as base64, which must fit within Vercel's 4.5 MB request limit.
+const MAX_RESUME_BYTES = 3 * 1024 * 1024;
 const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
 function hasDocxArchiveEntries(file) {
@@ -106,14 +107,14 @@ function validateApplication(input, job, today = new Date().toISOString().slice(
   }
   const resume = input.resume;
   if (!resume || typeof resume.content !== "string" || !resume.name) {
-    throw Object.assign(new Error("Please attach your CV (PDF or DOCX, up to 5 MB)."), { statusCode: 400 });
+    throw Object.assign(new Error("Please attach your CV (PDF or DOCX, up to 3 MB)."), { statusCode: 400 });
   }
   const extension = String(resume.name).split(".").pop().toLowerCase();
   if (!["pdf", "docx"].includes(extension)) {
     throw Object.assign(new Error("Please upload a PDF or DOCX file."), { statusCode: 400 });
   }
   if (resume.size < 1 || resume.size > MAX_RESUME_BYTES) {
-    throw Object.assign(new Error("CV files must be no larger than 5 MB."), { statusCode: 400 });
+    throw Object.assign(new Error("CV files must be no larger than 3 MB."), { statusCode: 400 });
   }
   if ((extension === "pdf" && resume.type !== "application/pdf")
     || (extension === "docx" && resume.type !== DOCX_MIME)) {

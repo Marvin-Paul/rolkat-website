@@ -10,3 +10,9 @@ tmp-optimized/
 .git
 node_modules
 *.log
+data/private-data.json
+data/job-applications.json
+data/job-uploads/
+data/private-data.json
+data/job-applications.json
+data/job-uploads/

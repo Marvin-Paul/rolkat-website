@@ -20,7 +20,6 @@
       "term": 1
     },
     "adminUsername": "admin",
-    "adminPassword": "rolkat2026",
     "pages": {
       "loans": {
         "title": "Loans that work with your earning cycle.",
@@ -317,52 +316,6 @@
       "level": "Administration",
       "reportsTo": "team-5",
       "bio": ""
-    }
-  ],
-  "submissions": [
-    {
-      "id": "sub-1",
-      "date": "2026-10-08T10:15:00.000Z",
-      "name": "Grace Tumusiime",
-      "email": "grace.t@example.com",
-      "phone": "+256 772 123456",
-      "subject": "Loans",
-      "service": "Loans",
-      "message": "Inquiring about SME business expansion loan terms and eligibility criteria.",
-      "status": "New"
-    },
-    {
-      "id": "sub-2",
-      "date": "2026-10-09T10:32:59.933Z",
-      "name": "Patrick Mukasa",
-      "email": "patrick@example.com",
-      "phone": "+256 782 999111",
-      "subject": "Real estate",
-      "service": "Real estate",
-      "message": "Looking for residential property in Entebbe.",
-      "status": "New"
-    },
-    {
-      "id": "sub-1791568613179",
-      "date": "2026-10-09T17:56:53.179Z",
-      "name": "Test User",
-      "email": "test@example.com",
-      "phone": "+256700",
-      "subject": "Loans",
-      "service": "Loans",
-      "message": "Full implementation check",
-      "status": "New"
-    },
-    {
-      "id": "sub-1791645134691",
-      "date": "2026-10-10T15:12:14.691Z",
-      "name": "muwereza",
-      "email": "marvin@gmail.com",
-      "phone": "0781384004",
-      "subject": "Loans",
-      "service": "Loans",
-      "message": "i need money",
-      "status": "New"
     }
   ]
 }

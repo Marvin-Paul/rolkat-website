@@ -1,6 +1,6 @@
 const { createServer } = require("node:http");
 const { pages, renderPage } = require("./page-renderer");
-const { mkdir, readFile, unlink, writeFile } = require("node:fs/promises");
+const { readFile } = require("node:fs/promises");
 const { existsSync } = require("node:fs");
 const path = require("node:path");
 const { loadEnvFile } = require("./lib/load-env");
@@ -13,13 +13,15 @@ const {
 } = require("./lib/media-db");
 
 loadEnvFile(path.join(__dirname, ".env"));
-const { randomBytes, randomUUID } = require("node:crypto");
+const { randomUUID } = require("node:crypto");
+const store = require("./lib/store");
+const { checkPassword, createSession, hashPassword, isAuthorized } = require("./lib/admin-auth");
 const { APPLICATION_STATUSES, DOCX_MIME, MAX_RESUME_BYTES, isPublicJob, validateApplication, validateJob } = require("./job-board");
 
 const root = path.join(__dirname, "wp-content", "themes", "rolkat");
 const projectRoot = __dirname;
-const dataFilePath = path.join(__dirname, "data", "site-data.json");
-const MEDIA_UPLOAD_LIMIT = 20 * 1024 * 1024;
+// Vercel rejects request bodies over 4.5 MB.
+const MEDIA_UPLOAD_LIMIT = 4 * 1024 * 1024;
 
 function documentExists(fileName) {
   return (
@@ -27,64 +29,15 @@ function documentExists(fileName) {
     existsSync(path.join(projectRoot, fileName))
   );
 }
-const jobsDataFilePath = process.env.ROLKAT_JOBS_DATA_FILE || path.join(__dirname, "data", "job-applications.json");
-const jobUploadsDir = process.env.ROLKAT_JOB_UPLOADS_DIR || path.join(__dirname, "data", "job-uploads");
 const maxRequestBytes = 32 * 1024 * 1024;
 const maxApplicationRequestBytes = Math.ceil(MAX_RESUME_BYTES * 4 / 3) + 128 * 1024;
 
-// Helper: load JSON data from disk
-async function loadData() {
+async function loadPublicJobs() {
   try {
-    const raw = await readFile(dataFilePath, "utf-8");
-    return JSON.parse(raw);
-  } catch (err) {
-    console.error("Failed to read site-data.json:", err);
-    return {
-      settings: {},
-      services: [],
-      properties: [],
-      team: [],
-      submissions: [],
-    };
-  }
-}
-
-// Helper: save JSON data to disk
-async function saveData(data) {
-  await writeFile(dataFilePath, JSON.stringify(data, null, 2), "utf-8");
-}
-
-async function loadJobsData() {
-  try {
-    const raw = await readFile(jobsDataFilePath, "utf-8");
-    const data = JSON.parse(raw);
-    return {
-      jobs: Array.isArray(data.jobs) ? data.jobs : [],
-      applications: Array.isArray(data.applications) ? data.applications : [],
-    };
+    return (await store.list("jobs")).filter((job) => isPublicJob(job));
   } catch (error) {
-    if (error.code === "ENOENT") return { jobs: [], applications: [] };
-    throw error;
-  }
-}
-
-async function saveJobsData(data) {
-  await mkdir(path.dirname(jobsDataFilePath), { recursive: true });
-  await writeFile(jobsDataFilePath, JSON.stringify(data, null, 2), "utf-8");
-}
-
-async function removePrivateResume(key) {
-  if (!key) return;
-  const fileName = path.basename(key);
-  const uploadRoot = path.resolve(jobUploadsDir);
-  const filePath = path.resolve(uploadRoot, fileName);
-  if (fileName !== key || !filePath.startsWith(uploadRoot + path.sep)) {
-    throw Object.assign(new Error("Invalid private CV storage path."), { statusCode: 500 });
-  }
-  try {
-    await unlink(filePath);
-  } catch (error) {
-    if (error.code !== "ENOENT") throw error;
+    console.error("Could not load jobs:", error.message);
+    return [];
   }
 }
 
@@ -129,7 +82,7 @@ function parseBinaryBody(req, limit = MEDIA_UPLOAD_LIMIT) {
     req.on("data", (chunk) => {
       size += chunk.length;
       if (size > limit) {
-        reject(new Error("Payload too large"));
+        reject(Object.assign(new Error("Images must be no larger than 4 MB."), { statusCode: 413 }));
         req.destroy();
         return;
       }
@@ -157,7 +110,7 @@ async function persistDataUrlImage(dataUrl, preferredName) {
     return dataUrl;
   }
   if (!isMediaDbConfigured()) {
-    throw new Error("MySQL media storage is not configured on this host.");
+    throw Object.assign(new Error("Image storage is not configured on this host."), { statusCode: 503 });
   }
   const match = dataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
   if (!match) throw new Error("Invalid image data URL");
@@ -189,14 +142,10 @@ function sendJson(res, statusCode, payload) {
   res.end(JSON.stringify(payload));
 }
 
-// Simple in-memory session tokens
-const activeSessions = new Set();
-
-function isAuthorized(req) {
-  const authHeader = req.headers["authorization"] || "";
-  if (!authHeader.startsWith("Bearer ")) return false;
-  const token = authHeader.slice(7).trim();
-  return activeSessions.has(token);
+// Only errors with a statusCode carry a message meant for the person using the site.
+function sendError(response, error, fallback = "Could not save your changes. Please try again.") {
+  if (!error.statusCode) console.error("Request failed:", error);
+  sendJson(response, error.statusCode || 500, { error: error.statusCode ? error.message : fallback });
 }
 
 const MIME_BY_EXT = new Map([
@@ -262,9 +211,9 @@ async function handleRequest(request, response) {
 
   // 1. Public Content: GET /api/content
   if (pathname === "/api/content" && method === "GET") {
-    const data = await loadData();
+    const data = await store.loadPublicContent();
     const publicSettings = { ...data.settings };
-    delete publicSettings.adminPassword; // hide credentials
+    delete publicSettings.adminUsername;
 
     // List known available public documents (PDFs in project root)
     const knownDocs = [
@@ -289,8 +238,8 @@ async function handleRequest(request, response) {
   }
 
   if (pathname === "/api/jobs" && method === "GET") {
-    const data = await loadJobsData();
-    sendJson(response, 200, { jobs: data.jobs.filter((job) => isPublicJob(job)).map(({ id, slug, title, department, location, job_type, salary_range, description, requirements, summary, deadline }) => ({
+    const jobs = await loadPublicJobs();
+    sendJson(response, 200, { jobs: jobs.map(({ id, slug, title, department, location, job_type, salary_range, description, requirements, summary, deadline }) => ({
       id, slug, title, department, location, job_type, salary_range, description, requirements, summary, deadline,
     })) });
     return;
@@ -307,13 +256,11 @@ async function handleRequest(request, response) {
         sendJson(response, 400, { error: "This form could not be verified. Refresh the page and try again." });
         return;
       }
-      const data = await loadJobsData();
-      const job = data.jobs.find((item) => item.id === String(body.job_id) || item.slug === String(body.job_id));
+      const job = (await store.list("jobs")).find((item) => item.id === String(body.job_id) || item.slug === String(body.job_id));
       const applicant = validateApplication(body, job);
       const id = randomUUID();
       const fileName = `${id}.${applicant.resume.extension}`;
-      await mkdir(jobUploadsDir, { recursive: true });
-      await writeFile(path.join(jobUploadsDir, fileName), applicant.resume.file, { flag: "wx" });
+      await store.putFile(fileName, applicant.resume.file);
       const application = {
         id,
         job_id: job.id,
@@ -327,12 +274,11 @@ async function handleRequest(request, response) {
         status: "new",
         applied_at: new Date().toISOString(),
       };
-      data.applications.push(application);
       try {
-        await saveJobsData(data);
+        await store.insert("applications", application);
       } catch (error) {
         try {
-          await removePrivateResume(fileName);
+          await store.removeFile(fileName);
         } catch (cleanupError) {
           console.error("Could not remove a CV after application storage failed:", cleanupError);
         }
@@ -343,7 +289,7 @@ async function handleRequest(request, response) {
         message: "Thanks for applying. Your application has been recorded.",
       });
     } catch (error) {
-      sendJson(response, error.statusCode || 500, { error: error.message || "Could not save your application." });
+      sendError(response, error, "We could not save your application. Please try again, or call or WhatsApp us.");
     }
     return;
   }
@@ -362,11 +308,8 @@ async function handleRequest(request, response) {
         return;
       }
 
-      const data = await loadData();
-      if (!Array.isArray(data.submissions)) data.submissions = [];
-
       const newSubmission = {
-        id: "sub-" + Date.now(),
+        id: "sub-" + randomUUID(),
         date: new Date().toISOString(),
         name: String(body.name).trim(),
         email: String(body.email).trim(),
@@ -377,15 +320,14 @@ async function handleRequest(request, response) {
         status: "New",
       };
 
-      data.submissions.push(newSubmission);
-      await saveData(data);
+      await store.insert("submissions", newSubmission);
 
       sendJson(response, 200, {
         success: true,
         message: "Thank you for reaching out! Our team will contact you shortly.",
       });
     } catch (err) {
-      sendJson(response, err.statusCode || 500, { error: err.message });
+      sendError(response, err, "We could not send your message. Please try again, or call or WhatsApp us.");
     }
     return;
   }
@@ -394,33 +336,28 @@ async function handleRequest(request, response) {
   if (pathname === "/api/admin/login" && method === "POST") {
     try {
       const { username, password } = await parseJsonBody(request);
-      const data = await loadData();
-      const cfg = data.settings || {};
+      const { settings = {} } = await store.loadContent();
+      const passwordMatches = await checkPassword(password);
 
-      const expectedUser = cfg.adminUsername || "admin";
-      const expectedPass = cfg.adminPassword || "rolkat2026";
-
-      if (username === expectedUser && password === expectedPass) {
-        const token = randomBytes(32).toString("hex");
-        activeSessions.add(token);
-        sendJson(response, 200, { success: true, token });
+      if (username === (settings.adminUsername || "admin") && passwordMatches) {
+        sendJson(response, 200, { success: true, token: await createSession() });
       } else {
         sendJson(response, 401, { error: "Invalid username or password." });
       }
     } catch (err) {
-      sendJson(response, err.statusCode || 500, { error: err.message });
+      sendError(response, err, "Could not log in. Please try again.");
     }
     return;
   }
 
   // Admin Protected Routes
   if (pathname.startsWith("/api/admin/")) {
-    if (!isAuthorized(request)) {
+    if (!(await isAuthorized(request))) {
       sendJson(response, 401, { error: "Unauthorized access. Please log in." });
       return;
     }
 
-    const data = await loadData();
+    const data = await store.loadContent();
 
     // GET /api/admin/data
     if (pathname === "/api/admin/data" && method === "GET") {
@@ -437,32 +374,30 @@ async function handleRequest(request, response) {
         .filter((d) => documentExists(d.file))
         .map((d) => ({ ...d, url: `/documents/${encodeURIComponent(d.file)}` }));
 
-      sendJson(response, 200, { ...data, documents });
+      sendJson(response, 200, { ...data, submissions: await store.list("submissions"), documents });
       return;
     }
 
     if (pathname === "/api/admin/jobs" && method === "GET") {
-      const jobsData = await loadJobsData();
-      const jobs = jobsData.jobs.map((job) => ({
+      const applications = await store.list("applications");
+      const jobs = (await store.list("jobs")).map((job) => ({
         ...job,
-        applicant_count: jobsData.applications.filter((application) => application.job_id === job.id).length,
+        applicant_count: applications.filter((application) => application.job_id === job.id).length,
       }));
-      sendJson(response, 200, { jobs, applications: jobsData.applications.map(({ resume_key, ...application }) => application) });
+      sendJson(response, 200, { jobs, applications: applications.map(({ resume_key, ...application }) => application) });
       return;
     }
 
     if (pathname === "/api/admin/jobs" && method === "POST") {
       try {
-        const jobsData = await loadJobsData();
         const job = validateJob(await parseJsonBody(request));
         job.id = randomUUID();
         job.slug = `${job.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}-${job.id.slice(0, 8)}`;
         job.created_at = new Date().toISOString();
-        jobsData.jobs.push(job);
-        await saveJobsData(jobsData);
+        await store.insert("jobs", job);
         sendJson(response, 201, { success: true, job });
       } catch (error) {
-        sendJson(response, error.statusCode || 500, { error: error.message });
+        sendError(response, error);
       }
       return;
     }
@@ -470,39 +405,38 @@ async function handleRequest(request, response) {
     const adminJobMatch = pathname.match(/^\/api\/admin\/jobs\/([^/]+)$/);
     if (adminJobMatch) {
       const id = adminJobMatch[1];
-      const jobsData = await loadJobsData();
-      const index = jobsData.jobs.findIndex((job) => job.id === id);
-      if (index < 0) {
+      if (!(await store.list("jobs")).some((job) => job.id === id)) {
         sendJson(response, 404, { error: "Job not found." });
         return;
       }
       if (method === "PUT") {
         try {
-          const updated = validateJob(await parseJsonBody(request));
-          jobsData.jobs[index] = { ...jobsData.jobs[index], ...updated, id };
-          await saveJobsData(jobsData);
-          sendJson(response, 200, { success: true, job: jobsData.jobs[index] });
+          const job = await store.update("jobs", id, validateJob(await parseJsonBody(request)));
+          sendJson(response, job ? 200 : 404, job ? { success: true, job } : { error: "Job not found." });
         } catch (error) {
-          sendJson(response, error.statusCode || 500, { error: error.message });
+          sendError(response, error);
         }
         return;
       }
       if (method === "DELETE") {
-        const removedApplications = jobsData.applications.filter((application) => application.job_id === id);
-        for (const application of removedApplications) await removePrivateResume(application.resume_key);
-        jobsData.jobs.splice(index, 1);
-        jobsData.applications = jobsData.applications.filter((application) => application.job_id !== id);
-        await saveJobsData(jobsData);
+        // The job goes first so nobody can apply while its applications are being removed.
+        await store.remove("jobs", id);
+        for (const application of await store.list("applications")) {
+          if (application.job_id !== id) continue;
+          if (application.resume_key) await store.removeFile(application.resume_key);
+          await store.remove("applications", application.id);
+        }
         sendJson(response, 200, { success: true });
         return;
       }
     }
 
     if (pathname === "/api/admin/applications.csv" && method === "GET") {
-      const jobsData = await loadJobsData();
+      const jobs = await store.list("jobs");
+      const applications = await store.list("applications");
       const rows = [["Applied at", "Job", "Name", "Email", "Phone", "Status", "Portfolio", "Cover letter"]];
-      const jobTitle = new Map(jobsData.jobs.map((job) => [job.id, job.title]));
-      for (const item of jobsData.applications) {
+      const jobTitle = new Map(jobs.map((job) => [job.id, job.title]));
+      for (const item of applications) {
         rows.push([item.applied_at, jobTitle.get(item.job_id) || "", item.applicant_name, item.email, item.phone, item.status, item.portfolio_url || "", item.cover_letter || ""]);
       }
       const csv = rows.map((row) => row.map((value) => {
@@ -521,19 +455,19 @@ async function handleRequest(request, response) {
     const adminApplicationMatch = pathname.match(/^\/api\/admin\/applications\/([^/]+)(?:\/resume)?$/);
     if (adminApplicationMatch) {
       const id = adminApplicationMatch[1];
-      const jobsData = await loadJobsData();
-      const application = jobsData.applications.find((item) => item.id === id);
+      const application = (await store.list("applications")).find((item) => item.id === id);
       if (!application) {
         sendJson(response, 404, { error: "Application not found." });
         return;
       }
       if (pathname.endsWith("/resume") && method === "GET") {
         try {
-          const key = path.basename(application.resume_key || "");
-          if (!key || key !== application.resume_key) throw new Error("Invalid resume key");
-          const filePath = path.resolve(jobUploadsDir, key);
-          if (!filePath.startsWith(path.resolve(jobUploadsDir) + path.sep)) throw new Error("Invalid resume path");
-          const file = await readFile(filePath);
+          const key = application.resume_key;
+          const file = key ? await store.getFile(key) : null;
+          if (!file) {
+            sendJson(response, 404, { error: "Resume file not found." });
+            return;
+          }
           const extension = path.extname(key).toLowerCase();
           const contentType = extension === ".pdf" ? "application/pdf" : DOCX_MIME;
           response.writeHead(200, {
@@ -544,7 +478,7 @@ async function handleRequest(request, response) {
           });
           response.end(file);
         } catch (error) {
-          sendJson(response, 404, { error: "Resume file not found." });
+          sendError(response, error, "Could not load the CV. Please try again.");
         }
         return;
       }
@@ -554,15 +488,13 @@ async function handleRequest(request, response) {
           sendJson(response, 400, { error: "Choose a valid application status." });
           return;
         }
-        application.status = body.status;
-        await saveJobsData(jobsData);
+        await store.update("applications", id, { status: body.status });
         sendJson(response, 200, { success: true });
         return;
       }
       if (method === "DELETE") {
-        await removePrivateResume(application.resume_key);
-        jobsData.applications = jobsData.applications.filter((item) => item.id !== id);
-        await saveJobsData(jobsData);
+        if (application.resume_key) await store.removeFile(application.resume_key);
+        await store.remove("applications", id);
         sendJson(response, 200, { success: true });
         return;
       }
@@ -571,17 +503,12 @@ async function handleRequest(request, response) {
     // PUT /api/admin/settings
     if (pathname === "/api/admin/settings" && method === "PUT") {
       try {
-        const newSettings = await parseJsonBody(request);
-        const currentPass = data.settings.adminPassword || "rolkat2026";
-        data.settings = {
-          ...data.settings,
-          ...newSettings,
-          adminPassword: newSettings.adminPassword || currentPass,
-        };
-        await saveData(data);
+        const { adminPassword, ...newSettings } = await parseJsonBody(request);
+        await store.saveContent("settings", { ...data.settings, ...newSettings });
+        if (adminPassword) await store.setPasswordHash(hashPassword(String(adminPassword)));
         sendJson(response, 200, { success: true });
       } catch (err) {
-        sendJson(response, err.statusCode || 500, { error: err.message });
+        sendError(response, err);
       }
       return;
     }
@@ -597,7 +524,7 @@ async function handleRequest(request, response) {
         const items = await listMedia();
         sendJson(response, 200, { items, configured: true });
       } catch (err) {
-        sendJson(response, 500, { error: err.message });
+        sendError(response, err, "Image storage is unavailable. Please try again.");
       }
       return;
     }
@@ -626,11 +553,12 @@ async function handleRequest(request, response) {
           ? path.basename(filenameParam).replace(/[^A-Za-z0-9._-]+/g, "-")
           : "";
         const fallback = `${key}-${Date.now()}${extensionForMime(mimeType)}`;
-        const mediaPath = safeFromName || fallback;
+        // A new name each time: Vercel serves bundled images first, so reusing a name would show the old photo.
+        const mediaPath = safeFromName ? `${Date.now()}-${safeFromName}` : fallback;
         const saved = await upsertMedia({ mediaPath, mimeType, buffer });
         sendJson(response, 201, { success: true, ...saved });
       } catch (err) {
-        sendJson(response, 500, { error: err.message });
+        sendError(response, err, "Image storage is unavailable. Please try again.");
       }
       return;
     }
@@ -652,10 +580,10 @@ async function handleRequest(request, response) {
           nextImages[key] = await maybePersistImageField(value, key);
         }
         data.images = nextImages;
-        await saveData(data);
+        await store.saveContent("images", data.images);
         sendJson(response, 200, { success: true, images: data.images });
       } catch (err) {
-        sendJson(response, err.statusCode || 500, { error: err.message });
+        sendError(response, err);
       }
       return;
     }
@@ -670,10 +598,10 @@ async function handleRequest(request, response) {
         }
         if (!Array.isArray(data.properties)) data.properties = [];
         data.properties.push(item);
-        await saveData(data);
+        await store.saveContent("properties", data.properties);
         sendJson(response, 201, { success: true, item });
       } catch (err) {
-        sendJson(response, err.statusCode || 500, { error: err.message });
+        sendError(response, err);
       }
       return;
     }
@@ -689,7 +617,7 @@ async function handleRequest(request, response) {
             body.image = await maybePersistImageField(body.image, id);
           }
           data.properties[idx] = { ...data.properties[idx], ...body, id };
-          await saveData(data);
+          await store.saveContent("properties", data.properties);
           sendJson(response, 200, { success: true });
         } else {
           sendJson(response, 404, { error: "Property not found" });
@@ -698,7 +626,7 @@ async function handleRequest(request, response) {
       }
       if (method === "DELETE") {
         data.properties = (data.properties || []).filter((p) => p.id !== id);
-        await saveData(data);
+        await store.saveContent("properties", data.properties);
         sendJson(response, 200, { success: true });
         return;
       }
@@ -711,10 +639,10 @@ async function handleRequest(request, response) {
         item.id = "srv-" + Date.now();
         if (!Array.isArray(data.services)) data.services = [];
         data.services.push(item);
-        await saveData(data);
+        await store.saveContent("services", data.services);
         sendJson(response, 201, { success: true, item });
       } catch (err) {
-        sendJson(response, err.statusCode || 500, { error: err.message });
+        sendError(response, err);
       }
       return;
     }
@@ -727,7 +655,7 @@ async function handleRequest(request, response) {
         const idx = (data.services || []).findIndex((s) => s.id === id);
         if (idx !== -1) {
           data.services[idx] = { ...data.services[idx], ...body, id };
-          await saveData(data);
+          await store.saveContent("services", data.services);
           sendJson(response, 200, { success: true });
         } else {
           sendJson(response, 404, { error: "Service not found" });
@@ -736,7 +664,7 @@ async function handleRequest(request, response) {
       }
       if (method === "DELETE") {
         data.services = (data.services || []).filter((s) => s.id !== id);
-        await saveData(data);
+        await store.saveContent("services", data.services);
         sendJson(response, 200, { success: true });
         return;
       }
@@ -752,10 +680,10 @@ async function handleRequest(request, response) {
         }
         if (!Array.isArray(data.team)) data.team = [];
         data.team.push(item);
-        await saveData(data);
+        await store.saveContent("team", data.team);
         sendJson(response, 201, { success: true, item });
       } catch (err) {
-        sendJson(response, err.statusCode || 500, { error: err.message });
+        sendError(response, err);
       }
       return;
     }
@@ -771,7 +699,7 @@ async function handleRequest(request, response) {
             body.image = await maybePersistImageField(body.image, id);
           }
           data.team[idx] = { ...data.team[idx], ...body, id };
-          await saveData(data);
+          await store.saveContent("team", data.team);
           sendJson(response, 200, { success: true });
         } else {
           sendJson(response, 404, { error: "Team member not found" });
@@ -780,7 +708,7 @@ async function handleRequest(request, response) {
       }
       if (method === "DELETE") {
         data.team = (data.team || []).filter((t) => t.id !== id);
-        await saveData(data);
+        await store.saveContent("team", data.team);
         sendJson(response, 200, { success: true });
         return;
       }
@@ -791,20 +719,16 @@ async function handleRequest(request, response) {
     if (subMatch) {
       const id = subMatch[1];
       if (method === "PUT") {
-        const body = await parseJsonBody(request);
-        const idx = (data.submissions || []).findIndex((s) => s.id === id);
-        if (idx !== -1) {
-          data.submissions[idx] = { ...data.submissions[idx], ...body, id };
-          await saveData(data);
-          sendJson(response, 200, { success: true });
-        } else {
-          sendJson(response, 404, { error: "Enquiry not found" });
+        try {
+          const updated = await store.update("submissions", id, await parseJsonBody(request));
+          sendJson(response, updated ? 200 : 404, updated ? { success: true } : { error: "Enquiry not found" });
+        } catch (err) {
+          sendError(response, err);
         }
         return;
       }
       if (method === "DELETE") {
-        data.submissions = (data.submissions || []).filter((s) => s.id !== id);
-        await saveData(data);
+        await store.remove("submissions", id);
         sendJson(response, 200, { success: true });
         return;
       }
@@ -821,12 +745,12 @@ async function handleRequest(request, response) {
       const file = await readFile(path.join(root, route[0]));
       let body = file;
       if (route[0] === "preview.html") {
-        const data = await loadData();
-        const jobsData = await loadJobsData();
-        body = renderPage(file.toString("utf8"), pagePath, data.images, jobsData.jobs);
+        const data = await store.loadPublicContent();
+        const jobs = isCareersRoute ? await loadPublicJobs() : [];
+        body = renderPage(file.toString("utf8"), pagePath, data.images, jobs);
         if (pagePath.startsWith("/careers")) {
           body = body.replace("</head>", '<link rel="stylesheet" href="/assets/css/jobs.css">\n</head>');
-          body = body.replace("</head>", '<script>window.rolkatJobs={apiUrl:"/api/applications",maxFileBytes:5242880};</script>\n</head>');
+          body = body.replace("</head>", `<script>window.rolkatJobs={apiUrl:"/api/applications",maxFileBytes:${MAX_RESUME_BYTES}};</script>\n</head>`);
         }
       }
       response.writeHead(200, {
@@ -933,7 +857,7 @@ function createPreviewServer() {
   handleRequest(request, response).catch((error) => {
     console.error("Request failed:", error);
     if (!response.headersSent) {
-      sendJson(response, error.statusCode || 500, { error: error.message || "Could not complete the request." });
+      sendError(response, error, "Could not complete the request.");
     } else {
       response.end();
     }
@@ -952,4 +876,4 @@ if (require.main === module || typeof PhusionPassenger !== "undefined") {
   });
 }
 
-module.exports = { createPreviewServer, handleRequest, loadJobsData, saveJobsData };
+module.exports = { createPreviewServer, handleRequest };

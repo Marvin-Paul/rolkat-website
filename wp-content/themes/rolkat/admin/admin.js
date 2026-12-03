@@ -241,7 +241,7 @@ function renderSettingsForm() {
   document.getElementById("setting-calcTerm").value = calc.term || 3;
 
   document.getElementById("setting-adminUsername").value = s.adminUsername || "admin";
-  document.getElementById("setting-adminPassword").value = s.adminPassword || "";
+  document.getElementById("setting-adminPassword").value = "";
 }
 
 async function handleSaveSettings(e) {
@@ -905,6 +905,7 @@ async function uploadMediaFile(file, key = "upload") {
   if (!file.type || file.type.indexOf("image/") !== 0) {
     throw new Error("Please select an image file (PNG, JPG, WebP, etc.).");
   }
+  if (file.size > 4 * 1024 * 1024) throw new Error("Images must be no larger than 4 MB.");
   const token = getAuthToken();
   if (!token) throw new Error("Not authenticated.");
   const params = new URLSearchParams({

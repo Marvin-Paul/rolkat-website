@@ -11,7 +11,7 @@
     const extension = String(file.name || "").split(".").pop().toLowerCase();
     if (!allowedExtensions.has(extension)) return "Please upload a PDF or DOCX file.";
     if (file.type && !allowedMimeTypes.has(file.type)) return "The selected file type does not match PDF or DOCX.";
-    if (!Number.isFinite(file.size) || file.size < 1 || file.size > limit) return "CV files must be no larger than 5 MB.";
+    if (!Number.isFinite(file.size) || file.size < 1 || file.size > limit) return `CV files must be no larger than ${Math.floor(limit / (1024 * 1024))} MB.`;
     return "";
   }
 

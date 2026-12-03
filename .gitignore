@@ -10,3 +10,5 @@ Thumbs.db
 .env*
 !.env.example
 public/
+data/private-data.json
+data/*.tmp

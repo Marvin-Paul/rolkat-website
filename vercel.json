@@ -15,7 +15,7 @@
   ],
   "functions": {
     "api/index.js": {
-      "includeFiles": "{wp-content/themes/rolkat/**,data/**}"
+      "includeFiles": "{wp-content/themes/rolkat/**,data/site-data.json}"
     }
   }
 }
