@@ -11,7 +11,9 @@
     <link rel="stylesheet" href="style.css">
     <script src="assets/js/lucide.min.js"></script>
     <script src="assets/js/lottie.min.js"></script>
+    <script src="assets/js/hierarchy.js" defer></script>
     <script src="assets/js/site.js" defer></script>
+    <script src="assets/js/jobs.js" defer></script>
 </head>
 <body>
 <a class="skip-link" href="#main-content">Skip to content</a>
@@ -124,6 +126,13 @@
                                 <span>Meet our consultants & directors</span>
                             </div>
                         </a>
+                        <a href="/careers" class="nav-dropdown-item" role="menuitem">
+                            <div class="nav-dropdown-icon"><i data-lucide="briefcase"></i></div>
+                            <div>
+                                <strong>Job Opportunities</strong>
+                                <span>Explore open roles at ROLKAT</span>
+                            </div>
+                        </a>
                     </div>
                 </li>
 
@@ -152,9 +161,9 @@
     <section class="hero" id="home">
         <div class="hero-slider" aria-hidden="false" aria-label="Hero background carousel">
             <div class="hero-slider-track" id="hero-slider-track">
-                <div class="hero-slide hero-slide--fallback-1 is-current" data-slide-index="0" id="hero-slide-0"></div>
-                <div class="hero-slide hero-slide--fallback-2" data-slide-index="1" id="hero-slide-1"></div>
-                <div class="hero-slide hero-slide--fallback-3" data-slide-index="2" id="hero-slide-2"></div>
+                <div class="hero-slide is-current" data-slide-index="0" id="hero-slide-0"><img class="hero-slide-image" src="/assets/images/homepage-slide-1-web.jpg" alt="" fetchpriority="high" decoding="async"></div>
+                <div class="hero-slide" data-slide-index="1" id="hero-slide-1"><img class="hero-slide-image" src="/assets/images/homepage-slide-2-web.jpg" alt="" decoding="async"></div>
+                <div class="hero-slide" data-slide-index="2" id="hero-slide-2"><img class="hero-slide-image" src="/assets/images/homepage-slide-3-web.jpg" alt="" decoding="async"></div>
             </div>
             <div class="hero-slider-arrows">
                 <button type="button" class="hero-slider-arrow hero-slider-arrow--prev" id="hero-slider-prev" aria-label="Previous background image">
@@ -707,7 +716,7 @@
                     <li><span class="key-manager"></span>Department managers</li>
                     <li><span class="key-support"></span>Officers and support staff</li>
                 </ul>
-                <p class="hierarchy-note">Reporting lines are inferred from the rank order on Rolkat's staff list and should be confirmed by management.</p>
+                <p class="hierarchy-note">Chart levels are based on position titles, with staff who report to a manager shown beneath them. Changing a position updates its position group; reporting assignments are shown separately below.</p>
             </div>
             <div class="staff-register">
                 <h2>Staff register and reporting lines</h2>
@@ -1018,6 +1027,7 @@
                     <li><a href="#loan-process">Loan Process</a></li>
                     <li><a href="#properties">Properties</a></li>
                     <li><a href="/administration">Administration</a></li>
+                    <li><a href="/careers">Job Opportunities</a></li>
                     <li><a href="#contact">Contact</a></li>
                     <li><a href="#privacy">Privacy policy</a></li>
                 </ul>

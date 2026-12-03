@@ -222,20 +222,8 @@
       slideKeys.forEach((key, i) => {
         const slideEl = document.getElementById(`hero-slide-${i}`);
         if (!slideEl) return;
-        const fallbackClasses = ["hero-slide--fallback-1", "hero-slide--fallback-2", "hero-slide--fallback-3"];
-        if (imgs[key] && typeof imgs[key] === "string" && imgs[key].length > 0) {
-          slideEl.style.backgroundImage = `url("${imgs[key]}")`;
-          fallbackClasses.forEach((c, idx) => {
-            if (idx === i) return;
-            slideEl.classList.remove(c);
-          });
-        } else {
-          slideEl.style.backgroundImage = "";
-          fallbackClasses.forEach((c, idx) => {
-            if (idx === i) slideEl.classList.add(c);
-            else slideEl.classList.remove(c);
-          });
-        }
+        const image = slideEl.querySelector(".hero-slide-image");
+        if (image && imgs[key] && image.getAttribute("src") !== imgs[key]) image.src = imgs[key];
       });
 
       // About split panel image
@@ -421,26 +409,29 @@
       const memberById = new Map(team.map((member) => [member.id, member]));
       const chart = document.getElementById("administration-chart");
       if (chart) {
-        const rendered = new Set();
-        const renderBranch = (member) => {
-          if (rendered.has(member.id)) return "";
-          rendered.add(member.id);
-          const children = team.filter((child) => child.reportsTo === member.id);
-          // Managers appear in the source chart before support staff.
-          children.sort((a, b) => Number(b.level === "Manager") - Number(a.level === "Manager"));
-          const level = member.level === "Executive" ? "executive" : member.level === "Manager" ? "manager" : "support";
-          const childMarkup = children.map(renderBranch).join("");
+        const renderNode = (member) => {
+          const level = window.RolkatHierarchy.getPositionTier(member);
           const portrait = member.image ? `<img class="hierarchy-portrait" src="${escape(member.image)}" alt="" loading="lazy">` : "";
-          return `<li><a class="hierarchy-node hierarchy-node--${level}${portrait ? " hierarchy-node--photo" : ""}" href="#staff-${escape(member.id)}">${portrait}<strong>${escape(member.name)}</strong><span>${escape(member.role)}</span></a>${childMarkup ? `<ul>${childMarkup}</ul>` : ""}</li>`;
+          return `<a class="hierarchy-node hierarchy-node--${level}${portrait ? " hierarchy-node--photo" : ""}" href="#staff-${escape(member.id)}">${portrait}<strong>${escape(member.name)}</strong><span>${escape(member.role)}</span></a>`;
         };
-        const roots = team.filter((member) => !member.reportsTo || !memberById.has(member.reportsTo));
-        let branches = roots.map(renderBranch).join("");
-        branches += team.filter((member) => !rendered.has(member.id)).map(renderBranch).join("");
-        chart.innerHTML = `<ul class="hierarchy-tree">${branches}</ul>`;
+        const rowMarkup = window.RolkatHierarchy.buildHierarchyRows(team)
+          .map(({ tier, members }) => {
+            return `<li class="hierarchy-step hierarchy-step--${tier}"><div class="hierarchy-step-row">${members.map(renderNode).join("")}</div></li>`;
+          })
+          .join("");
+        chart.innerHTML = rowMarkup ? `<ol class="hierarchy-steps">${rowMarkup}</ol>` : "";
       }
       const teamGrid = document.getElementById("team-grid") || document.getElementById("team-full-page-grid");
       if (teamGrid) {
-        const visibleTeam = teamGrid.id === "team-grid" ? team.slice(0, 3) : team;
+        let visibleTeam = team;
+        if (teamGrid.id === "team-grid") {
+          const leadershipRoles = ["Chief Executive Officer", "General Manager", "Credit Manager"];
+          const leaders = leadershipRoles
+            .map((role) => team.find((member) => member.role === role))
+            .filter(Boolean);
+          const leaderIds = new Set(leaders.map((member) => member.id));
+          visibleTeam = [...leaders, ...team.filter((member) => !leaderIds.has(member.id))].slice(0, 3);
+        }
         teamGrid.innerHTML = visibleTeam
           .map(
             (m) => {

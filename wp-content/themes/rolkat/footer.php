@@ -40,6 +40,7 @@ $privacy = get_page_by_path('privacy-policy');
                     <li><a href="<?php echo esc_url(get_post_type_archive_link('rolkat_service')); ?>"><?php esc_html_e('Services', 'rolkat'); ?></a></li>
                     <li><a href="<?php echo esc_url(get_post_type_archive_link('rolkat_property')); ?>"><?php esc_html_e('Properties', 'rolkat'); ?></a></li>
                     <li><a href="<?php echo esc_url(get_post_type_archive_link('rolkat_team_member')); ?>"><?php esc_html_e('Our team', 'rolkat'); ?></a></li>
+                    <li><a href="<?php echo esc_url(get_post_type_archive_link('job_listing')); ?>"><?php esc_html_e('Job Opportunities', 'rolkat'); ?></a></li>
                     <li><a href="<?php echo esc_url(home_url('/contact/')); ?>"><?php esc_html_e('Contact', 'rolkat'); ?></a></li>
                     <?php if ($privacy) : ?>
                         <li><a href="<?php echo esc_url(get_permalink($privacy)); ?>"><?php esc_html_e('Privacy policy', 'rolkat'); ?></a></li>

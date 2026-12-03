@@ -10,6 +10,8 @@ Custom WordPress theme for **ROLKAT Financial Services SMC Ltd**, built to the P
 | Content types | Services, Properties, Team, Enquiries (private) |
 | Contact | Name, email, phone, subject, message · honeypot · email + saved enquiry · CSV export |
 | Properties | Photo, title, price, location, status (Available / Sold / Rented), type filters |
+| Job opportunities | `job_listing` posts, public open-role archive/detail pages, client-side filters, private CV applications and applicant review |
+| Applicant privacy | Applications stored in a dedicated database table; PDF/DOCX CVs (5 MB max) are stored outside the web root and require an administrator to download |
 | Contact extras | Click-to-call, WhatsApp float, working hours, Google Maps embed, social links |
 | Brand defaults | Company profile phone, email, address and tagline |
 
@@ -25,6 +27,18 @@ Custom WordPress theme for **ROLKAT Financial Services SMC Ltd**, built to the P
 8. Install an SEO plugin if you need advanced sitemap/Search Console controls (basic meta descriptions are built in).
 9. Recommended plugins: security/firewall, caching, backup.
 
+## Job opportunities and applicant tracking
+
+1. In WordPress Admin, open **Jobs → Add a job**. Do not use the local preview dashboard for live vacancies; its jobs are stored separately and do not sync to WordPress.
+2. Enter the job title, department, location, job type, and full description. Add requirements, salary, and deadline as needed.
+3. In **Job details**, set **Listing status** to **Open**. In the WordPress **Publish** panel, set the post status to **Published** and click **Publish** (or **Update** for an existing job). Leave the deadline blank or set it to today or a future date. Draft, closed, private, and expired jobs are not shown publicly and cannot receive applications.
+4. Visit `/careers/` in a logged-out browser and open the role to confirm the public detail and application form. If `/careers/` returns a 404, open **Settings → Permalinks** and click **Save Changes** once. If the archive loads but is empty, check that the job is Published, its listing status is Open, its deadline has not passed, and any page cache has been cleared.
+5. Applicants open the role from `/careers/`, complete the required name, email, and phone fields, attach a PDF or DOCX CV no larger than 5 MB, then submit. Use a staging site and test candidate for test applications rather than creating fake applications on the live site.
+6. Review received applications under **Jobs → Applicants**. Update each candidate's status there; administrators can download CVs and export applicants to CSV.
+7. Configure WordPress mail delivery (preferably SMTP). Applicants receive a confirmation email and the configured company/admin address receives a notification. Check SMTP delivery separately if applications are saved but emails do not arrive.
+8. CVs are checked server-side and stored outside `ABSPATH` by default at its parent directory in `rolkat-private-applications`. Set `ROLKAT_PRIVATE_UPLOAD_DIR` in `wp-config.php` to an absolute, writable directory outside the public web root if needed. Back up this directory securely alongside the database.
+9. Publish a privacy notice explaining applicant-data retention and access. Delete applications when no longer needed; deleting an application also removes its CV.
+
 ## Local preview (without WordPress)
 
 This workspace includes a Node preview for design and admin training before hosting is ready:
@@ -37,8 +51,12 @@ npm run dev
 - Public site: http://127.0.0.1:5173  
 - Admin: http://127.0.0.1:5173/admin (default `admin` / `rolkat2026`)  
 - Content is stored in `data/site-data.json`
+- Preview job and applicant data is stored in the ignored `data/job-applications.json`; private CV files go in ignored `data/job-uploads/`.
+- Visit http://127.0.0.1:5173/careers to preview job listings and application forms. Manage test jobs/applicants at **Admin → Preview Jobs & Applicants**. Preview jobs and applications are stored locally, are not synchronized with WordPress, and do **not** send email. Review live-site applications through **WordPress Admin → Jobs → Applicants** and publish live vacancies through **WordPress Admin → Jobs**.
+- Run `npm test` for Jest form/filter/API tests and the existing Node renderer tests.
 
 Change the admin password in the admin **Site Settings** tab before any shared demo.
+The preview server is for local development only; use the WordPress admin and a configured mail service for production.
 
 ## Admin handover checklist
 

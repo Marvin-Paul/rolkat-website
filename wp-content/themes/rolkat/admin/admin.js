@@ -50,6 +50,7 @@ function getAuthToken() {
 }
 
 function setAuthToken(token, remember = false) {
+  clearAuthToken();
   if (remember) {
     localStorage.setItem("rolkat_admin_token", token);
   } else {
@@ -60,6 +61,24 @@ function setAuthToken(token, remember = false) {
 function clearAuthToken() {
   sessionStorage.removeItem("rolkat_admin_token");
   localStorage.removeItem("rolkat_admin_token");
+}
+
+async function adminRequest(url, options = {}) {
+  let response;
+  try {
+    response = await fetch(url, options);
+  } catch (error) {
+    throw new Error("Cannot reach the website server. Please try again once it is running.");
+  }
+  if (response.status === 401 || response.status === 403) {
+    handleLogout();
+    throw new Error("Your login session has expired. Please sign in again.");
+  }
+  if (!response.ok) {
+    const result = await response.json().catch(() => ({}));
+    throw new Error(result.error || `Could not complete the request (${response.status}).`);
+  }
+  return response;
 }
 
 function showToast(message, type = "info") {
@@ -121,7 +140,7 @@ async function loadAdminData() {
   }
 
   try {
-    const res = await fetch("/api/admin/data", {
+    const res = await adminRequest("/api/admin/data", {
       headers: { Authorization: `Bearer ${token}` },
     });
     if (res.status === 401 || res.status === 403) {
@@ -644,7 +663,7 @@ function openTeamModal(id = null) {
       }
     } else {
       if (icon) {
-        icon.setAttribute("data-lucide", "file-off");
+        icon.setAttribute("data-lucide", "file-x");
         icon.style.color = "";
         icon.style.opacity = "0.5";
       }
@@ -706,6 +725,9 @@ function openTeamModal(id = null) {
 
 async function handleTeamSubmit(e) {
   e.preventDefault();
+  const button = e.submitter;
+  if (button?.disabled) return;
+  if (button) button.disabled = true;
   const token = getAuthToken();
   const id = document.getElementById("team-modal-id").value;
   const pdfVal = document.getElementById("team-pdf").value || "";
@@ -726,7 +748,7 @@ async function handleTeamSubmit(e) {
   const url = id ? `/api/admin/team/${id}` : "/api/admin/team";
 
   try {
-    const res = await fetch(url, {
+    const res = await adminRequest(url, {
       method,
       headers: {
         "Content-Type": "application/json",
@@ -737,9 +759,11 @@ async function handleTeamSubmit(e) {
     if (!res.ok) throw new Error("Failed to save team member");
     closeModal("team-modal");
     showToast(id ? "Team profile (with image card & PDF) updated!" : "Team profile (with image card & PDF) created!", "success");
-    loadAdminData();
+    await loadAdminData();
   } catch (err) {
     showToast(err.message, "error");
+  } finally {
+    if (button) button.disabled = false;
   }
 }
 
@@ -858,11 +882,15 @@ function exportSubmissionsCSV() {
 // =======================================
 // IMAGE UPLOAD HELPERS & RENDERING
 // =======================================
-function fileToDataURL(file) {
+function fileToDataURL(file, expectedType = "image/") {
   return new Promise((resolve, reject) => {
     if (!file) { resolve(""); return; }
-    if (!file.type || file.type.indexOf("image/") !== 0) {
-      reject(new Error("Please select an image file (PNG, JPG, WebP, etc.)."));
+    if (!file.type || !file.type.startsWith(expectedType)) {
+      reject(new Error(expectedType === "application/pdf" ? "Please select a PDF file." : "Please select an image file (PNG, JPG, WebP, etc.)."));
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      reject(new Error("Please select a file smaller than 10 MB."));
       return;
     }
     const reader = new FileReader();
@@ -1114,6 +1142,7 @@ function switchTab(tabId) {
     documents: "Documents & PDFs Manager",
     properties: "Property Listings Manager",
     services: "Services Manager",
+    jobs: "Jobs & Applicants",
     team: "Administration Profiles",
     submissions: "Client Enquiries",
   };
@@ -1121,6 +1150,7 @@ function switchTab(tabId) {
 
   // close mobile nav if open
   document.querySelector(".admin-sidebar").classList.remove("open");
+  if (tabId === "jobs" && window.RolkatJobsAdmin) window.RolkatJobsAdmin.load();
 
   if (window.lucide) {
     window.lucide.createIcons();

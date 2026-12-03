@@ -45,9 +45,9 @@
     "loansCard": "/assets/images/service-loans.jpeg",
     "propertyManagementCard": "/assets/images/service-property-management.jpeg",
     "realEstateCard": "/assets/images/service-real-estate.jpeg",
-    "heroSlide1": "/assets/images/homepage-slide-1.jpg",
-    "heroSlide2": "/assets/images/homepage-slide-2.jpg",
-    "heroSlide3": "/assets/images/homepage-slide-3.jpg",
+    "heroSlide1": "/assets/images/homepage-slide-1-web.jpg",
+    "heroSlide2": "/assets/images/homepage-slide-2-web.jpg",
+    "heroSlide3": "/assets/images/homepage-slide-3-web.jpg",
     "aboutSplitPanel": "",
     "ctaBanner": ""
   },
@@ -206,16 +206,6 @@
       "reportsTo": ""
     },
     {
-      "id": "team-2",
-      "name": "Nakirijja Ruth",
-      "image": "/assets/images/nakirijja-ruth.jpg",
-      "role": "General Manager",
-      "bio": "",
-      "rank": 2,
-      "level": "Executive",
-      "reportsTo": "team-1"
-    },
-    {
       "id": "team-3",
       "name": "Karungi Micheal",
       "image": "/assets/images/karungi-micheal.jpg",
@@ -223,7 +213,7 @@
       "bio": "",
       "rank": 3,
       "level": "Manager",
-      "reportsTo": "team-2"
+      "reportsTo": "team-10"
     },
     {
       "id": "team-4",
@@ -248,20 +238,23 @@
     {
       "id": "team-6",
       "rank": 6,
-      "name": "Bukenya Ibra",
+      "name": "Ssempala Musa",
       "image": "/assets/images/bukenya-ibra.jpg",
-      "role": "Boda Boda Manager",
-      "level": "Manager",
+      "role": "Loans Officer",
+      "level": "Credit team",
       "reportsTo": "team-2",
-      "bio": ""
+      "bio": "",
+      "pdf": "",
+      "pdfUrl": ""
     },
     {
       "id": "team-7",
       "rank": 7,
-      "name": "Ssempala Musa",
-      "role": "Recovery Manager",
+      "name": "Bukenya Ibra",
+      "image": "/assets/images/bukenya-ibra-profile.jpg",
+      "role": "Boda Boda Manager",
       "level": "Manager",
-      "reportsTo": "team-2",
+      "reportsTo": "team-10",
       "bio": ""
     },
     {
@@ -286,12 +279,14 @@
     {
       "id": "team-10",
       "rank": 10,
-      "name": "Nakyanja Immaculate",
+      "name": "Nakyanja Immy",
       "image": "/assets/images/nakyanja-immaculate.jpg",
-      "role": "Administrator",
+      "role": "General Manager",
       "level": "Administration",
-      "reportsTo": "team-5",
-      "bio": ""
+      "reportsTo": "team-1",
+      "bio": "",
+      "pdf": "",
+      "pdfUrl": ""
     },
     {
       "id": "team-11",
@@ -307,6 +302,7 @@
       "id": "team-12",
       "rank": 12,
       "name": "Nagujja Madrine",
+      "image": "/assets/images/nagujja-madrine.jpg",
       "role": "Administrator",
       "level": "Administration",
       "reportsTo": "team-5",

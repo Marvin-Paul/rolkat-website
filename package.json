@@ -6,7 +6,9 @@
   "scripts": {
     "dev": "node server.js",
     "start": "node server.js",
-    "migrate:images": "node scripts/migrate-images-to-db.js"
+    "build": "node scripts/build-public.js",
+    "migrate:images": "node scripts/migrate-images-to-db.js",
+    "test": "jest --runInBand && node --test tests/page-renderer.test.js"
   },
   "engines": {
     "node": "26.x"
@@ -15,5 +17,9 @@
     "lottie-web": "^5.13.0",
     "lucide": "^1.54.0",
     "mysql2": "^3.24.6"
+  },
+  "devDependencies": {
+    "jest": "^30.2.0",
+    "jest-environment-jsdom": "^30.2.0"
   }
 }
