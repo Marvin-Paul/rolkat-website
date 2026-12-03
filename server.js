@@ -3,10 +3,28 @@ const { pages, renderPage } = require("./page-renderer");
 const { readFile, writeFile } = require("node:fs/promises");
 const { existsSync } = require("node:fs");
 const path = require("node:path");
+const { loadEnvFile } = require("./lib/load-env");
+const {
+  isConfigured: isMediaDbConfigured,
+  ensureSchema: ensureMediaSchema,
+  getMedia,
+  upsertMedia,
+  listMedia,
+} = require("./lib/media-db");
+
+loadEnvFile(path.join(__dirname, ".env"));
 
 const root = path.join(__dirname, "wp-content", "themes", "rolkat");
 const projectRoot = __dirname;
 const dataFilePath = path.join(__dirname, "data", "site-data.json");
+const MEDIA_UPLOAD_LIMIT = 20 * 1024 * 1024;
+
+function documentExists(fileName) {
+  return (
+    existsSync(path.join(projectRoot, "public", "documents", fileName)) ||
+    existsSync(path.join(projectRoot, fileName))
+  );
+}
 
 // Helper: load JSON data from disk
 async function loadData() {
@@ -31,13 +49,12 @@ async function saveData(data) {
 }
 
 // Helper: parse JSON request body
-function parseJsonBody(req) {
+function parseJsonBody(req, limit = 2e6) {
   return new Promise((resolve, reject) => {
     let body = "";
     req.on("data", (chunk) => {
       body += chunk;
-      if (body.length > 2e6) {
-        // 2MB limit
+      if (body.length > limit) {
         reject(new Error("Payload too large"));
       }
     });
@@ -54,6 +71,61 @@ function parseJsonBody(req) {
     });
     req.on("error", reject);
   });
+}
+
+function parseBinaryBody(req, limit = MEDIA_UPLOAD_LIMIT) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on("data", (chunk) => {
+      size += chunk.length;
+      if (size > limit) {
+        reject(new Error("Payload too large"));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => resolve(Buffer.concat(chunks)));
+    req.on("error", reject);
+  });
+}
+
+function extensionForMime(mimeType) {
+  const map = {
+    "image/jpeg": ".jpg",
+    "image/jpg": ".jpg",
+    "image/png": ".png",
+    "image/webp": ".webp",
+    "image/gif": ".gif",
+    "image/svg+xml": ".svg",
+  };
+  return map[String(mimeType || "").toLowerCase()] || ".bin";
+}
+
+async function persistDataUrlImage(dataUrl, preferredName) {
+  if (typeof dataUrl !== "string" || !dataUrl.startsWith("data:image/")) {
+    return dataUrl;
+  }
+  if (!isMediaDbConfigured()) {
+    throw new Error("MySQL media storage is not configured on this host.");
+  }
+  const match = dataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+  if (!match) throw new Error("Invalid image data URL");
+  const mimeType = match[1];
+  const buffer = Buffer.from(match[2], "base64");
+  const base = String(preferredName || `upload-${Date.now()}`)
+    .replace(/[^A-Za-z0-9._-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .toLowerCase();
+  const mediaPath = base.includes(".") ? base : `${base}${extensionForMime(mimeType)}`;
+  const saved = await upsertMedia({ mediaPath, mimeType, buffer });
+  return saved.url;
+}
+
+async function maybePersistImageField(value, preferredName) {
+  if (typeof value !== "string" || !value.startsWith("data:image/")) return value;
+  return persistDataUrlImage(value, preferredName);
 }
 
 // Helper: send JSON response
@@ -117,9 +189,11 @@ const staticRoutes = new Map([
   ["/admin/lucide.min.js", ["admin/lucide.min.js", "text/javascript; charset=utf-8"]],
 ]);
 
-const server = createServer(async (request, response) => {
+async function handler(request, response) {
   const urlObj = new URL(request.url || "/", "http://127.0.0.1");
-  const pathname = urlObj.pathname;
+  // Vercel rewrites land on /api; restore the original path from ?__pathname=
+  const rewrittenPath = urlObj.searchParams.get("__pathname");
+  const pathname = rewrittenPath || urlObj.pathname;
   const method = request.method.toUpperCase();
 
   // CORS preflight
@@ -149,7 +223,7 @@ const server = createServer(async (request, response) => {
       { slug: "project-proposal", label: "Dynamic Website Proposal", file: "Mariz_Proposal_Rolkat_Financial_Services_Dynamic_Website (1).pdf" },
     ];
     const documents = knownDocs
-      .filter((d) => existsSync(path.join(projectRoot, d.file)))
+      .filter((d) => documentExists(d.file))
       .map((d) => ({ ...d, url: `/documents/${encodeURIComponent(d.file)}` }));
 
     sendJson(response, 200, {
@@ -249,7 +323,7 @@ const server = createServer(async (request, response) => {
         { slug: "project-proposal", label: "Dynamic Website Proposal", file: "Mariz_Proposal_Rolkat_Financial_Services_Dynamic_Website (1).pdf" },
       ];
       const documents = knownDocs
-        .filter((d) => existsSync(path.join(projectRoot, d.file)))
+        .filter((d) => documentExists(d.file))
         .map((d) => ({ ...d, url: `/documents/${encodeURIComponent(d.file)}` }));
 
       sendJson(response, 200, { ...data, documents });
@@ -274,20 +348,72 @@ const server = createServer(async (request, response) => {
       return;
     }
 
+    // GET /api/admin/media — list media stored in MySQL
+    if (pathname === "/api/admin/media" && method === "GET") {
+      try {
+        if (!isMediaDbConfigured()) {
+          sendJson(response, 200, { items: [], configured: false });
+          return;
+        }
+        await ensureMediaSchema();
+        const items = await listMedia();
+        sendJson(response, 200, { items, configured: true });
+      } catch (err) {
+        sendJson(response, 500, { error: err.message });
+      }
+      return;
+    }
+
+    // POST /api/admin/media — upload binary image into MySQL
+    if (pathname === "/api/admin/media" && method === "POST") {
+      try {
+        if (!isMediaDbConfigured()) {
+          sendJson(response, 503, { error: "MySQL media storage is not configured." });
+          return;
+        }
+        const url = new URL(request.url || "/", `http://${request.headers.host || "localhost"}`);
+        const key = url.searchParams.get("key") || "upload";
+        const filenameParam = url.searchParams.get("filename") || "";
+        const mimeType = request.headers["content-type"] || "application/octet-stream";
+        if (!String(mimeType).startsWith("image/")) {
+          sendJson(response, 400, { error: "Only image uploads are allowed." });
+          return;
+        }
+        const buffer = await parseBinaryBody(request);
+        if (!buffer.length) {
+          sendJson(response, 400, { error: "Empty upload body." });
+          return;
+        }
+        const safeFromName = filenameParam
+          ? path.basename(filenameParam).replace(/[^A-Za-z0-9._-]+/g, "-")
+          : "";
+        const fallback = `${key}-${Date.now()}${extensionForMime(mimeType)}`;
+        const mediaPath = safeFromName || fallback;
+        const saved = await upsertMedia({ mediaPath, mimeType, buffer });
+        sendJson(response, 201, { success: true, ...saved });
+      } catch (err) {
+        sendJson(response, 500, { error: err.message });
+      }
+      return;
+    }
+
     // PUT /api/admin/images — save the whole images map (heroSlide1..3, aboutSplitPanel, ctaBanner, etc.)
     if (pathname === "/api/admin/images" && method === "PUT") {
       try {
-        const payload = await parseJsonBody(request);
+        const payload = await parseJsonBody(request, MEDIA_UPLOAD_LIMIT * 1.4);
         if (!data.images) data.images = {};
-        data.images = {
+        const nextImages = {
           ...data.images,
           ...payload,
         };
-        Object.keys(data.images).forEach((k) => {
-          if (data.images[k] === null || data.images[k] === undefined) {
-            data.images[k] = "";
+        for (const [key, value] of Object.entries(nextImages)) {
+          if (value === null || value === undefined) {
+            nextImages[key] = "";
+            continue;
           }
-        });
+          nextImages[key] = await maybePersistImageField(value, key);
+        }
+        data.images = nextImages;
         await saveData(data);
         sendJson(response, 200, { success: true, images: data.images });
       } catch (err) {
@@ -299,8 +425,11 @@ const server = createServer(async (request, response) => {
     // CRUD: Properties
     if (pathname === "/api/admin/properties" && method === "POST") {
       try {
-        const item = await parseJsonBody(request);
+        const item = await parseJsonBody(request, MEDIA_UPLOAD_LIMIT * 1.4);
         item.id = "prop-" + Date.now();
+        if (item.image) {
+          item.image = await maybePersistImageField(item.image, item.id);
+        }
         if (!Array.isArray(data.properties)) data.properties = [];
         data.properties.push(item);
         await saveData(data);
@@ -315,9 +444,12 @@ const server = createServer(async (request, response) => {
     if (propMatch) {
       const id = propMatch[1];
       if (method === "PUT") {
-        const body = await parseJsonBody(request);
+        const body = await parseJsonBody(request, MEDIA_UPLOAD_LIMIT * 1.4);
         const idx = (data.properties || []).findIndex((p) => p.id === id);
         if (idx !== -1) {
+          if (body.image) {
+            body.image = await maybePersistImageField(body.image, id);
+          }
           data.properties[idx] = { ...data.properties[idx], ...body, id };
           await saveData(data);
           sendJson(response, 200, { success: true });
@@ -375,8 +507,11 @@ const server = createServer(async (request, response) => {
     // CRUD: Team
     if (pathname === "/api/admin/team" && method === "POST") {
       try {
-        const item = await parseJsonBody(request);
+        const item = await parseJsonBody(request, MEDIA_UPLOAD_LIMIT * 1.4);
         item.id = "team-" + Date.now();
+        if (item.image) {
+          item.image = await maybePersistImageField(item.image, item.id);
+        }
         if (!Array.isArray(data.team)) data.team = [];
         data.team.push(item);
         await saveData(data);
@@ -391,9 +526,12 @@ const server = createServer(async (request, response) => {
     if (teamMatch) {
       const id = teamMatch[1];
       if (method === "PUT") {
-        const body = await parseJsonBody(request);
+        const body = await parseJsonBody(request, MEDIA_UPLOAD_LIMIT * 1.4);
         const idx = (data.team || []).findIndex((t) => t.id === id);
         if (idx !== -1) {
+          if (body.image) {
+            body.image = await maybePersistImageField(body.image, id);
+          }
           data.team[idx] = { ...data.team[idx], ...body, id };
           await saveData(data);
           sendJson(response, 200, { success: true });
@@ -458,6 +596,31 @@ const server = createServer(async (request, response) => {
     }
   }
 
+  // Media images from MySQL (preferred) with filesystem fallback
+  if (pathname.startsWith("/assets/images/")) {
+    const normalized = path.normalize(pathname).replace(/\\/g, "/");
+    if (normalized.startsWith("/assets/images/")) {
+      const mediaPath = normalized.slice("/assets/images/".length);
+      try {
+        if (isMediaDbConfigured()) {
+          const media = await getMedia(mediaPath);
+          if (media) {
+            response.writeHead(200, {
+              "Content-Type": media.mimeType || mimeFor(mediaPath),
+              "Cache-Control": "public, max-age=86400",
+              "X-Content-Type-Options": "nosniff",
+              "X-Rolkat-Media": "mysql",
+            });
+            response.end(media.data);
+            return;
+          }
+        }
+      } catch (err) {
+        console.error("Media DB lookup failed:", err.message);
+      }
+    }
+  }
+
   // Dynamic static assets (images, SVG, etc. under /assets/)
   if (pathname.startsWith("/assets/") || pathname.startsWith("/admin/")) {
     // Prevent path traversal
@@ -468,7 +631,9 @@ const server = createServer(async (request, response) => {
         const body = await readFile(filePath);
         response.writeHead(200, {
           "Content-Type": mimeFor(filePath),
-          "Cache-Control": "no-store",
+          "Cache-Control": normalized.startsWith("/assets/images/")
+            ? "public, max-age=86400"
+            : "no-store",
           "X-Content-Type-Options": "nosniff",
         });
         response.end(body);
@@ -487,9 +652,13 @@ const server = createServer(async (request, response) => {
       const fileName = decodeURIComponent(normalized.slice("/documents/".length));
       // Only allow PDF files
       if (path.extname(fileName).toLowerCase() === ".pdf") {
-        const filePath = path.join(projectRoot, fileName);
+        const candidates = [
+          path.join(projectRoot, "public", "documents", fileName),
+          path.join(projectRoot, fileName),
+        ];
         try {
-          if (existsSync(filePath)) {
+          const filePath = candidates.find((candidate) => existsSync(candidate));
+          if (filePath) {
             const body = await readFile(filePath);
             response.writeHead(200, {
               "Content-Type": mimeFor(filePath),
@@ -509,10 +678,17 @@ const server = createServer(async (request, response) => {
 
   response.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
   response.end("Not found");
-});
+}
 
-const port = Number(process.env.PORT) || 5173;
-server.listen(port, "127.0.0.1", () => {
-  console.log(`ROLKAT website running at http://127.0.0.1:${port}`);
-  console.log(`ROLKAT Admin Portal running at http://127.0.0.1:${port}/admin`);
-});
+module.exports = handler;
+
+// Local / Passenger: listen. On Vercel the platform invokes `handler` directly.
+if (!process.env.VERCEL) {
+  const server = createServer(handler);
+  const hostname = process.env.HOSTNAME || (process.env.PORT ? "localhost" : "127.0.0.1");
+  const port = Number(process.env.PORT) || 5173;
+  server.listen(port, hostname, () => {
+    console.log(`ROLKAT website running at http://${hostname}:${port}`);
+    console.log(`ROLKAT Admin Portal running at http://${hostname}:${port}/admin`);
+  });
+}

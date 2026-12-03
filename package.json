@@ -4,10 +4,16 @@
   "private": true,
   "description": "Local preview server and admin CMS for the ROLKAT WordPress theme",
   "scripts": {
-    "dev": "node server.js"
+    "dev": "node server.js",
+    "start": "node server.js",
+    "migrate:images": "node scripts/migrate-images-to-db.js"
+  },
+  "engines": {
+    "node": "26.x"
   },
   "dependencies": {
     "lottie-web": "^5.13.0",
-    "lucide": "^1.54.0"
+    "lucide": "^1.54.0",
+    "mysql2": "^3.24.6"
   }
 }

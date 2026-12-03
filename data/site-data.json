@@ -140,7 +140,7 @@
   "properties": [
     {
       "id": "prop-1",
-      "image": "/assets/images/property-villa-illustration.png",
+      "image": "/assets/images/property-villa-illustration.jpg",
       "imageIsIllustration": true,
       "title": "Modern Residential Villa",
       "location": "Kololo, Kampala",
@@ -151,7 +151,7 @@
     },
     {
       "id": "prop-2",
-      "image": "/assets/images/property-office-illustration.png",
+      "image": "/assets/images/property-office-illustration.jpg",
       "imageIsIllustration": true,
       "title": "Prime Commercial Office Space",
       "location": "Nakasero, Kampala",
@@ -162,7 +162,7 @@
     },
     {
       "id": "prop-3",
-      "image": "/assets/images/property-land-illustration.png",
+      "image": "/assets/images/property-land-illustration.jpg",
       "imageIsIllustration": true,
       "title": "Residential Land Opportunity",
       "location": "Kira Municipality, Wakiso",
@@ -173,7 +173,7 @@
     },
     {
       "id": "prop-4",
-      "image": "/assets/images/property-waterfront-illustration.png",
+      "image": "/assets/images/property-waterfront-illustration.jpg",
       "imageIsIllustration": true,
       "title": "Waterfront Plot - Entebbe",
       "location": "Entebbe, Wakiso",
@@ -184,7 +184,7 @@
     },
     {
       "id": "prop-5",
-      "image": "/assets/images/property-apartment-illustration.png",
+      "image": "/assets/images/property-apartment-illustration.jpg",
       "imageIsIllustration": true,
       "title": "Furnished Apartment - Zana",
       "location": "Zana, Entebbe Road",

@@ -315,7 +315,8 @@ textarea {
 }
 
 .nav-item-dropdown:hover > .nav-dropdown,
-.nav-item-dropdown:focus-within > .nav-dropdown {
+.nav-item-dropdown:focus-within > .nav-dropdown,
+.nav-item-dropdown.is-open > .nav-dropdown {
   opacity: 1;
   visibility: visible;
   transform: translate(-50%, 0);
@@ -323,8 +324,29 @@ textarea {
 }
 
 .nav-item-dropdown:hover > .nav-link .nav-chevron,
-.nav-item-dropdown:focus-within > .nav-link .nav-chevron {
+.nav-item-dropdown:focus-within > .nav-link .nav-chevron,
+.nav-item-dropdown.is-open > .nav-link .nav-chevron {
   transform: rotate(180deg);
+}
+
+/* Fills the space between a trigger and its panel so the pointer can reach the links. */
+.nav-item-dropdown.is-open::before,
+.nav-item-dropdown:hover::before,
+.nav-item-dropdown:focus-within::before {
+  content: "";
+  position: absolute;
+  z-index: 121;
+  top: 100%;
+  left: 50%;
+  width: 330px;
+  height: 22px;
+  transform: translateX(-50%);
+}
+
+.nav-item-dropdown:has(.nav-dropdown--wide).is-open::before,
+.nav-item-dropdown:has(.nav-dropdown--wide):hover::before,
+.nav-item-dropdown:has(.nav-dropdown--wide):focus-within::before {
+  width: min(760px, calc(100vw - 48px));
 }
 
 .nav-dropdown-grid {
@@ -1472,6 +1494,15 @@ h3 {
 
   .site-nav .nav-link {
     display: flex;
+  }
+
+  .nav-item-dropdown.is-open::before,
+  .nav-item-dropdown:hover::before,
+  .nav-item-dropdown:focus-within::before,
+  .nav-item-dropdown:has(.nav-dropdown--wide).is-open::before,
+  .nav-item-dropdown:has(.nav-dropdown--wide):hover::before,
+  .nav-item-dropdown:has(.nav-dropdown--wide):focus-within::before {
+    content: none;
   }
 
   .nav-dropdown {
