@@ -241,7 +241,7 @@ function renderSettingsForm() {
   document.getElementById("setting-calcTerm").value = calc.term || 3;
 
   document.getElementById("setting-adminUsername").value = s.adminUsername || "admin";
-  document.getElementById("setting-adminPassword").value = s.adminPassword || "";
+  document.getElementById("setting-adminPassword").value = "";
 }
 
 async function handleSaveSettings(e) {
@@ -900,6 +900,33 @@ function fileToDataURL(file, expectedType = "image/") {
   });
 }
 
+async function uploadMediaFile(file, key = "upload") {
+  if (!file) return "";
+  if (!file.type || file.type.indexOf("image/") !== 0) {
+    throw new Error("Please select an image file (PNG, JPG, WebP, etc.).");
+  }
+  if (file.size > 4 * 1024 * 1024) throw new Error("Images must be no larger than 4 MB.");
+  const token = getAuthToken();
+  if (!token) throw new Error("Not authenticated.");
+  const params = new URLSearchParams({
+    key: String(key || "upload"),
+    filename: file.name || `${key}.jpg`,
+  });
+  const res = await fetch(`/api/admin/media?${params.toString()}`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": file.type || "application/octet-stream",
+    },
+    body: file,
+  });
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(payload.error || `Upload failed (${res.status})`);
+  }
+  return payload.url || "";
+}
+
 function setupImageUploader(uploaderEl, initialValue, onChange) {
   if (!uploaderEl) return;
   // Reopening a modal or refreshing data must not register duplicate actions.
@@ -953,9 +980,10 @@ function setupImageUploader(uploaderEl, initialValue, onChange) {
       uploaderEl.classList.remove("is-dragging");
       if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) {
         try {
-          const dataUrl = await fileToDataURL(e.dataTransfer.files[0]);
-          applyPreview(dataUrl, true);
-          if (onChange) onChange(dataUrl);
+          const key = uploaderEl.getAttribute("data-key") || "upload";
+          const url = await uploadMediaFile(e.dataTransfer.files[0], key);
+          applyPreview(url, true);
+          if (onChange) onChange(url);
         } catch (err) { showToast(err.message, "error"); }
       }
     }, listenerOptions);
@@ -965,9 +993,10 @@ function setupImageUploader(uploaderEl, initialValue, onChange) {
     input.addEventListener("change", async () => {
       const f = input.files && input.files[0];
       try {
-        const dataUrl = await fileToDataURL(f);
-        applyPreview(dataUrl, true);
-        if (onChange) onChange(dataUrl);
+        const key = uploaderEl.getAttribute("data-key") || "upload";
+        const url = await uploadMediaFile(f, key);
+        applyPreview(url, true);
+        if (onChange) onChange(url);
       } catch (err) { showToast(err.message, "error"); }
       // reset so same file can be re-selected
       input.value = "";

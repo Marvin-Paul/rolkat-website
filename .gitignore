@@ -5,3 +5,10 @@ data/job-uploads/
 .DS_Store
 Thumbs.db
 *.log
+.env
+.vercel
+.env*
+!.env.example
+public/
+data/private-data.json
+data/*.tmp

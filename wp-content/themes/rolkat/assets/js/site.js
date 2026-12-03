@@ -68,6 +68,32 @@
     });
   }
 
+  // Keep desktop menus open while the pointer crosses the gap onto a panel item.
+  document.querySelectorAll(".nav-item-dropdown").forEach((item) => {
+    const trigger = item.querySelector(".nav-link-dropdown");
+    let closeTimer = 0;
+
+    const openMenu = () => {
+      window.clearTimeout(closeTimer);
+      item.classList.add("is-open");
+      if (trigger) trigger.setAttribute("aria-expanded", "true");
+    };
+
+    const scheduleClose = () => {
+      window.clearTimeout(closeTimer);
+      closeTimer = window.setTimeout(() => {
+        if (item.matches(":focus-within")) return;
+        item.classList.remove("is-open");
+        if (trigger) trigger.setAttribute("aria-expanded", "false");
+      }, 240);
+    };
+
+    item.addEventListener("mouseenter", openMenu);
+    item.addEventListener("mouseleave", scheduleClose);
+    item.addEventListener("focusin", openMenu);
+    item.addEventListener("focusout", scheduleClose);
+  });
+
   // Loan Calculator
   const calculator = document.querySelector("[data-loan-calculator]");
   const result = document.querySelector("[data-loan-result]");

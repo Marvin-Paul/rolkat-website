@@ -15,6 +15,8 @@ describe("Node preview job board API", () => {
     temporaryDirectory = await mkdtemp(path.join(os.tmpdir(), "rolkat-jobs-"));
     process.env.ROLKAT_JOBS_DATA_FILE = path.join(temporaryDirectory, "jobs-data.json");
     process.env.ROLKAT_JOB_UPLOADS_DIR = path.join(temporaryDirectory, "private-cvs");
+    process.env.ADMIN_PASSWORD = "test-admin-password";
+    process.env.ROLKAT_PRIVATE_DATA_FILE = path.join(temporaryDirectory, "private-data.json");
     jest.resetModules();
     const { createPreviewServer } = require("../server");
     server = createPreviewServer();
@@ -24,7 +26,7 @@ describe("Node preview job board API", () => {
     const login = await fetch(`${origin}/api/admin/login`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username: credentials.adminUsername, password: credentials.adminPassword }),
+      body: JSON.stringify({ username: credentials.adminUsername, password: process.env.ADMIN_PASSWORD }),
     });
     const session = await login.json();
     expect(login.status).toBe(200);
@@ -35,6 +37,8 @@ describe("Node preview job board API", () => {
     if (server) await new Promise((resolve) => server.close(resolve));
     delete process.env.ROLKAT_JOBS_DATA_FILE;
     delete process.env.ROLKAT_JOB_UPLOADS_DIR;
+    delete process.env.ROLKAT_PRIVATE_DATA_FILE;
+    delete process.env.ADMIN_PASSWORD;
     if (temporaryDirectory) await rm(temporaryDirectory, { recursive: true, force: true });
   });
 
